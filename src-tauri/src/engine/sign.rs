@@ -36,6 +36,7 @@ use x509_cert::Certificate;
 
 mod appearance;
 mod inspect;
+mod locks;
 pub use appearance::{Corner, SignatureAppearance};
 pub use inspect::{
     details as certificate_details, fingerprint, parse_certificate, CertificateDetails,
@@ -797,6 +798,31 @@ fn describe_later_changes(bytes: &[u8], current: &Document, info: &mut Signature
     info.changes = inspect::revision_changes(&signed, current, true);
     info.changes_permitted = document_certification(current)
         .map(|level| inspect::changes_permitted(level, &info.changes));
+    if info.status != SignatureStatus::Valid {
+        return;
+    }
+    // Field locks (FieldMDP) come from the signed revision; a change to a locked field makes the
+    // signature invalid, and a lock that cannot be read leaves the result unknown.
+    match locks::signature_locks(&signed, &info.field) {
+        Ok(None) => {}
+        Ok(Some(locks)) => {
+            let changed = locks::locked_changes(&signed, current, &locks);
+            if !changed.is_empty() {
+                info.status = SignatureStatus::Invalid;
+                info.message = format!(
+                    "A field this signature locks was changed after signing: {}.",
+                    changed.join(", ")
+                );
+            }
+        }
+        Err(()) => {
+            info.status = SignatureStatus::Unsupported;
+            info.message =
+                "This signature locks form fields in a way NavPDF cannot read, so later changes \
+                 could not be checked against it."
+                    .into();
+        }
+    }
 }
 
 /// The DER of a certificate carried in one of the document's signatures, by its fingerprint.
@@ -1776,6 +1802,69 @@ mod tests {
         let mut output = Vec::new();
         update.save_to(&mut output).unwrap();
         output
+    }
+
+    #[test]
+    fn changing_a_field_the_signature_locks_invalidates_it() {
+        let mut doc = Document::with_version("1.7");
+        let name = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Name"), "FT" => "Tx", "V" => Object::string_literal("Ada"),
+        });
+        let notes = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Notes"), "FT" => "Tx",
+        });
+        let signature = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Approval"), "FT" => "Sig",
+            "V" => dictionary! { "Type" => "Sig" },
+            "Lock" => dictionary! {
+                "Type" => "SigFieldLock", "Action" => "Include",
+                "Fields" => vec![Object::string_literal("Name")],
+            },
+        });
+        let catalog = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "AcroForm" => dictionary! {
+                "Fields" => vec![name.into(), notes.into(), signature.into()],
+            },
+        });
+        doc.trailer.set("Root", catalog);
+        let mut signed = Vec::new();
+        doc.save_to(&mut signed).unwrap();
+        let report = |bytes: &[u8]| {
+            let mut info = SignatureInfo {
+                field: "Approval".into(),
+                signer: None,
+                issuer: None,
+                signed_at: None,
+                reason: None,
+                sub_filter: None,
+                status: SignatureStatus::Valid,
+                message: "Valid".into(),
+                covers_whole_document: false,
+                certification: None,
+                certificates: Vec::new(),
+                trust: None,
+                trust_message: String::new(),
+                revision_length: Some(signed.len()),
+                changes: Vec::new(),
+                changes_permitted: None,
+            };
+            describe_later_changes(bytes, &Document::load_mem(bytes).unwrap(), &mut info);
+            info
+        };
+        let set = |id, value: &str| {
+            let value = value.to_owned();
+            amend(&signed, move |previous, next| {
+                let mut field = previous.get_dictionary(id).unwrap().clone();
+                field.set("V", Object::string_literal(value));
+                next.set_object(id, field);
+            })
+        };
+        let open = report(&set(notes, "later"));
+        assert_eq!(open.status, SignatureStatus::Valid, "{}", open.message);
+        let locked = report(&set(name, "Grace"));
+        assert_eq!(locked.status, SignatureStatus::Invalid);
+        assert!(locked.message.contains("locks") && locked.message.contains("Name"));
     }
 
     #[test]
