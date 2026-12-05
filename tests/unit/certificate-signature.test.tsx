@@ -13,6 +13,9 @@ const engine = vi.hoisted(() => ({
   importTrustedCertificate: vi.fn(),
   untrustCertificate: vi.fn(),
   signedRevision: vi.fn(),
+  trustLists: vi.fn(async () => [] as unknown[]),
+  importTrustList: vi.fn(),
+  removeTrustList: vi.fn(),
 }));
 
 vi.mock("../../src/services/engine", () => engine);
@@ -279,6 +282,41 @@ describe("certificate signature dialog", () => {
     expect(file.name).toBe("synthetic (signed version, Signature1).pdf");
     expect(file.size).toBe(4);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("loads and removes trust lists and checks signatures again after each change", async () => {
+    seed();
+    engine.verifySignatures.mockResolvedValue([]);
+    engine.importTrustList
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce([{ name: "EU list", certificates: 2 }])
+      .mockRejectedValueOnce(new Error("The trust list file is too large."));
+    engine.removeTrustList.mockResolvedValue([]);
+    render(<CertificateSignature controller={controller() as never} onClose={vi.fn()} />);
+
+    expect(await screen.findByText("Trust lists (0)")).toBeTruthy();
+    expect(screen.getByText("No trust lists are loaded.")).toBeTruthy();
+    await vi.waitFor(() => expect(engine.verifySignatures).toHaveBeenCalledTimes(1));
+
+    // A cancelled picker changes nothing.
+    fireEvent.click(screen.getByText("Load Trust List File…"));
+    await vi.waitFor(() => expect(engine.importTrustList).toHaveBeenCalledTimes(1));
+    const load = screen.getByText<HTMLButtonElement>("Load Trust List File…");
+    await vi.waitFor(() => expect(load.disabled).toBe(false));
+    expect(engine.verifySignatures).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByText("Load Trust List File…"));
+    expect(await screen.findByText("EU list (2 certificates)")).toBeTruthy();
+    expect(screen.getByText("Trust lists (1)")).toBeTruthy();
+    await vi.waitFor(() => expect(engine.verifySignatures).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByText("Load Trust List File…"));
+    expect(await screen.findByText("The trust list file is too large.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove trust list EU list" }));
+    await vi.waitFor(() => expect(engine.removeTrustList).toHaveBeenCalledWith("EU list"));
+    expect(await screen.findByText("Trust lists (0)")).toBeTruthy();
+    await vi.waitFor(() => expect(engine.verifySignatures).toHaveBeenCalledTimes(3));
   });
 
   it("adds a visible appearance on the chosen page and corner", async () => {

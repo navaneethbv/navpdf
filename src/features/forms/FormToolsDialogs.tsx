@@ -19,6 +19,22 @@ import {
 import type { DocumentToolProps } from "../tools/document-tools";
 import { errorMessage, useDocumentEdit } from "../document/use-document-edit";
 import { parsePageRange } from "../pages/page-range";
+import { pasteFields } from "../../services/pdf/field-clipboard";
+
+/** Fields copied in the Field Properties dialog: their document and names, for this session. */
+let copiedFields: { document: string; names: string[] } | null = null;
+
+/** The copied fields for a document, or none when they were copied from another one. */
+export function copiedFieldsFor(document: string | undefined) {
+  return copiedFields && copiedFields.document === document ? copiedFields.names : [];
+}
+
+/** Replaces, or with `add` extends, the copied fields. */
+export function copyFields(document: string, names: string[], add = false) {
+  const kept = add ? copiedFieldsFor(document) : [];
+  copiedFields = { document, names: [...new Set([...kept, ...names])] };
+  return copiedFields.names;
+}
 import {
   candidateDefinitions,
   detectFieldCandidates,
@@ -72,6 +88,10 @@ export function FieldPropertiesDialog({ controller, onClose }: Readonly<Document
   const [tabOrderValue, setTabOrderValue] = useState<TabOrder | "mixed">(null);
   const tabNumbers = useWorkspace((state) => state.tabNumbersVisible);
   const [duplicatePages, setDuplicatePages] = useState("");
+  const documentId = useWorkspace((state) => state.document?.id);
+  const currentPage = useWorkspace((state) => state.page);
+  const [copied, setCopied] = useState(() => copiedFieldsFor(documentId));
+  const [pastePage, setPastePage] = useState(() => String(currentPage));
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -155,6 +175,26 @@ export function FieldPropertiesDialog({ controller, onClose }: Readonly<Document
       )
     )
       changed(`Added "${field.name}" to ${pages.length} page(s); all copies share one value.`);
+  };
+
+  const copy = (add: boolean) => {
+    if (!field || !documentId) return;
+    setCopied(copyFields(documentId, [field.name], add));
+  };
+
+  const paste = async () => {
+    const page = Number(pastePage);
+    let names: string[] = [];
+    if (
+      await apply(`Pasted ${copied.length} form field(s)`, async (bytes) => {
+        const result = await pasteFields(bytes, copied, page - 1);
+        names = result.names;
+        return result.bytes;
+      })
+    ) {
+      if (names[0]) setSelected(names[0]);
+      changed(`Pasted ${names.join(", ")} on page ${page}; each has its own value.`);
+    }
   };
 
   const [grid, setGrid] = useState({
@@ -368,6 +408,59 @@ export function FieldPropertiesDialog({ controller, onClose }: Readonly<Document
                 Duplicate
               </button>
             </div>
+          </fieldset>
+          <fieldset className="preset-list">
+            <legend className="setting-title">Copy and paste</legend>
+            <div className="inline-field">
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={busy || field.kind === "signature"}
+                onClick={() => {
+                  copy(false);
+                }}
+              >
+                Copy
+              </button>
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={busy || field.kind === "signature" || !copied.length}
+                onClick={() => {
+                  copy(true);
+                }}
+              >
+                Add to copied
+              </button>
+            </div>
+            <output className="field-hint" aria-live="polite">
+              {copied.length
+                ? `Copied: ${copied.join(", ")}`
+                : "Nothing copied yet. Signature fields cannot be copied."}
+            </output>
+            <div className="inline-field">
+              <input
+                aria-label="Page to paste on"
+                className="text-input"
+                inputMode="numeric"
+                value={pastePage}
+                onChange={(event) => {
+                  setPastePage(event.target.value);
+                }}
+              />
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={busy || !copied.length || !pastePage.trim()}
+                onClick={() => void paste()}
+              >
+                Paste as new fields
+              </button>
+            </div>
+            <p className="field-hint">
+              A pasted field takes the next free name and its own value. On the page it came from it
+              moves a step right and down.
+            </p>
           </fieldset>
           {(field?.kind === "text" || field?.kind === "checkbox") && (
             <fieldset className="preset-list">

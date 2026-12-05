@@ -1331,6 +1331,11 @@ p {
   color: var(--ink);
   border-bottom: 1px solid var(--line);
 }
+.notice-banner .text-button {
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: underline;
+}
 .signature-warnings {
   padding: 8px 16px;
   border-bottom: 1px solid var(--line);
@@ -4094,6 +4099,75 @@ p {
   text-align: center;
   pointer-events: none;
 }
+.viewer-frame.with-rulers .pdf-container {
+  top: 20px;
+  left: 20px;
+}
+.ruler,
+.ruler-corner {
+  position: absolute;
+  z-index: 27;
+  background: var(--surface);
+  color: var(--muted);
+  pointer-events: none;
+}
+.ruler {
+  overflow: hidden;
+  stroke: var(--muted);
+  stroke-width: 1;
+  fill: var(--muted);
+  font-size: 9px;
+}
+.ruler text {
+  stroke: none;
+}
+.ruler-top {
+  top: 0;
+  left: 20px;
+  right: 0;
+  height: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ruler-left {
+  top: 20px;
+  left: 0;
+  bottom: 0;
+  width: 20px;
+  border-right: 1px solid var(--line);
+}
+.ruler-corner {
+  top: 0;
+  left: 0;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.ruler .ruler-cursor {
+  stroke: var(--accent);
+}
+.navpdf-page-boxes {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+.page-box {
+  position: absolute;
+  border: 1px solid;
+}
+.page-box-art {
+  border-color: #e0242b;
+}
+.page-box-trim {
+  border-color: #1f9d3a;
+}
+.page-box-bleed {
+  border-color: #1f5fe0;
+}
 .page-size-label {
   position: absolute;
   left: 12px;
@@ -4153,8 +4227,23 @@ fieldset.property-row {
   padding-left: 18px;
 }
 .signature-certificates summary,
-.trusted-certificates summary {
+.trusted-certificates summary,
+.trust-lists summary {
   cursor: pointer;
+}
+.trust-list-items {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.trust-list-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
 }
 .certificate-card {
   display: grid;

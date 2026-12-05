@@ -36,10 +36,12 @@ use x509_cert::Certificate;
 
 mod appearance;
 mod inspect;
+mod locks;
 pub use appearance::{Corner, SignatureAppearance};
 pub use inspect::{
-    details as certificate_details, fingerprint, parse_certificate, CertificateDetails,
-    RevisionChange, TrustStatus, MAX_CERTIFICATE_BYTES,
+    details as certificate_details, fingerprint, parse_certificate, parse_certificate_list,
+    CertificateDetails, RevisionChange, TrustList, TrustStatus, MAX_CERTIFICATE_BYTES,
+    MAX_LIST_BYTES,
 };
 
 /// Largest accepted PKCS #12 file.
@@ -738,6 +740,15 @@ pub fn verify(bytes: &[u8]) -> Result<Vec<SignatureInfo>, String> {
 
 /// Like `verify`, also checking each signer's chain against certificates the user trusts.
 pub fn verify_with(bytes: &[u8], anchors: &[Certificate]) -> Result<Vec<SignatureInfo>, String> {
+    verify_with_lists(bytes, anchors, &[])
+}
+
+/// Like `verify_with`, also accepting chains that reach a CA in one of the loaded trust lists.
+pub fn verify_with_lists(
+    bytes: &[u8],
+    anchors: &[Certificate],
+    lists: &[TrustList],
+) -> Result<Vec<SignatureInfo>, String> {
     let doc =
         Document::load_mem(bytes).map_err(|_| "The PDF could not be read by the local engine.")?;
     if doc.trailer.has(b"Encrypt") {
@@ -768,7 +779,7 @@ pub fn verify_with(bytes: &[u8], anchors: &[Certificate]) -> Result<Vec<Signatur
                 changes: Vec::new(),
                 changes_permitted: None,
             };
-            match check_signature(bytes, &signature, anchors, &mut info) {
+            match check_signature(bytes, &signature, anchors, lists, &mut info) {
                 Ok(message) => info.message = message,
                 Err((status, message)) => {
                     info.status = status;
@@ -797,6 +808,31 @@ fn describe_later_changes(bytes: &[u8], current: &Document, info: &mut Signature
     info.changes = inspect::revision_changes(&signed, current, true);
     info.changes_permitted = document_certification(current)
         .map(|level| inspect::changes_permitted(level, &info.changes));
+    if info.status != SignatureStatus::Valid {
+        return;
+    }
+    // Field locks (FieldMDP) come from the signed revision; a change to a locked field makes the
+    // signature invalid, and a lock that cannot be read leaves the result unknown.
+    match locks::signature_locks(&signed, &info.field) {
+        Ok(None) => {}
+        Ok(Some(locks)) => {
+            let changed = locks::locked_changes(&signed, current, &locks);
+            if !changed.is_empty() {
+                info.status = SignatureStatus::Invalid;
+                info.message = format!(
+                    "A field this signature locks was changed after signing: {}.",
+                    changed.join(", ")
+                );
+            }
+        }
+        Err(()) => {
+            info.status = SignatureStatus::Unsupported;
+            info.message =
+                "This signature locks form fields in a way NavPDF cannot read, so later changes \
+                 could not be checked against it."
+                    .into();
+        }
+    }
 }
 
 /// The DER of a certificate carried in one of the document's signatures, by its fingerprint.
@@ -862,6 +898,7 @@ fn check_signature(
     bytes: &[u8],
     signature: &Dictionary,
     anchors: &[Certificate],
+    lists: &[TrustList],
     info: &mut SignatureInfo,
 ) -> Result<String, Failure> {
     let invalid = |message: &str| (SignatureStatus::Invalid, message.to_string());
@@ -938,7 +975,14 @@ fn check_signature(
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |elapsed| elapsed.as_secs())
         });
-    let chain = inspect::evaluate_chain(certificate, &embedded, anchors, signed_at);
+    let chain = inspect::evaluate_with_lists(
+        certificate,
+        &embedded,
+        anchors,
+        lists,
+        signed_at,
+        allows_signing(certificate),
+    );
     info.certificates = chain.certificates;
     info.trust = Some(chain.trust);
     info.trust_message = chain.message;
@@ -1313,6 +1357,12 @@ fn calendar_date(seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// A freshly generated CA certificate, for tests outside this module.
+#[cfg(test)]
+pub(crate) fn sample_ca_certificate() -> Certificate {
+    tests::issued_pair(tests::validity()).0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1368,7 +1418,7 @@ mod tests {
         }
     }
 
-    fn validity() -> Validity {
+    pub(super) fn validity() -> Validity {
         Validity::from_now(Duration::from_secs(3600)).unwrap()
     }
 
@@ -1779,6 +1829,69 @@ mod tests {
     }
 
     #[test]
+    fn changing_a_field_the_signature_locks_invalidates_it() {
+        let mut doc = Document::with_version("1.7");
+        let name = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Name"), "FT" => "Tx", "V" => Object::string_literal("Ada"),
+        });
+        let notes = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Notes"), "FT" => "Tx",
+        });
+        let signature = doc.add_object(dictionary! {
+            "T" => Object::string_literal("Approval"), "FT" => "Sig",
+            "V" => dictionary! { "Type" => "Sig" },
+            "Lock" => dictionary! {
+                "Type" => "SigFieldLock", "Action" => "Include",
+                "Fields" => vec![Object::string_literal("Name")],
+            },
+        });
+        let catalog = doc.add_object(dictionary! {
+            "Type" => "Catalog",
+            "AcroForm" => dictionary! {
+                "Fields" => vec![name.into(), notes.into(), signature.into()],
+            },
+        });
+        doc.trailer.set("Root", catalog);
+        let mut signed = Vec::new();
+        doc.save_to(&mut signed).unwrap();
+        let report = |bytes: &[u8]| {
+            let mut info = SignatureInfo {
+                field: "Approval".into(),
+                signer: None,
+                issuer: None,
+                signed_at: None,
+                reason: None,
+                sub_filter: None,
+                status: SignatureStatus::Valid,
+                message: "Valid".into(),
+                covers_whole_document: false,
+                certification: None,
+                certificates: Vec::new(),
+                trust: None,
+                trust_message: String::new(),
+                revision_length: Some(signed.len()),
+                changes: Vec::new(),
+                changes_permitted: None,
+            };
+            describe_later_changes(bytes, &Document::load_mem(bytes).unwrap(), &mut info);
+            info
+        };
+        let set = |id, value: &str| {
+            let value = value.to_owned();
+            amend(&signed, move |previous, next| {
+                let mut field = previous.get_dictionary(id).unwrap().clone();
+                field.set("V", Object::string_literal(value));
+                next.set_object(id, field);
+            })
+        };
+        let open = report(&set(notes, "later"));
+        assert_eq!(open.status, SignatureStatus::Valid, "{}", open.message);
+        let locked = report(&set(name, "Grace"));
+        assert_eq!(locked.status, SignatureStatus::Invalid);
+        assert!(locked.message.contains("locks") && locked.message.contains("Name"));
+    }
+
+    #[test]
     fn lists_changes_after_a_certification_and_whether_they_are_allowed() {
         let (identity_file, password) = p256_identity();
         let identity = load_identity(&identity_file, &password, SystemTime::now()).unwrap();
@@ -1855,7 +1968,7 @@ mod tests {
     }
 
     /// A self-signed root and a leaf it issued, both P-256.
-    fn issued_pair(validity: Validity) -> (Certificate, Certificate) {
+    pub(super) fn issued_pair(validity: Validity) -> (Certificate, Certificate) {
         use p256::elliptic_curve::Generate;
         let root_key = p256::ecdsa::SigningKey::generate();
         let root_signer = P256Signer(&root_key);
@@ -1919,6 +2032,72 @@ mod tests {
 
         let late = inspect::evaluate_chain(&leaf, &[], &[root], now + 7200);
         assert_eq!(late.trust, TrustStatus::NotValidAtSigning);
+    }
+
+    #[test]
+    fn a_trust_list_vouches_only_through_cas_and_is_named() {
+        let (root, leaf) = issued_pair(validity());
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let list = |certificates: Vec<Certificate>| TrustList {
+            name: "EU trusted list".into(),
+            certificates,
+        };
+        let listed = [list(vec![root.clone()])];
+        let report = inspect::evaluate_with_lists(&leaf, &[], &[], &listed, now, true);
+        assert_eq!(report.trust, TrustStatus::Trusted);
+        assert!(report.message.contains("\"EU trusted list\""));
+        // Without the list nothing vouches, and a list is never used for a signer whose
+        // certificate does not allow signing.
+        let none = inspect::evaluate_with_lists(&leaf, &[], &[], &[], now, true);
+        assert_eq!(none.trust, TrustStatus::NotTrusted);
+        let refused = inspect::evaluate_with_lists(&leaf, &[], &[], &listed, now, false);
+        assert_eq!(refused.trust, TrustStatus::NotTrusted);
+        // A list naming the signer's own certificate does not vouch for it.
+        let leaf_only = [list(vec![leaf.clone()])];
+        let direct = inspect::evaluate_with_lists(&leaf, &[], &[], &leaf_only, now, true);
+        assert_eq!(direct.trust, TrustStatus::NotTrusted);
+        // The user's own certificates come first and keep their own message.
+        let own = inspect::evaluate_with_lists(
+            &leaf,
+            &[],
+            std::slice::from_ref(&root),
+            &listed,
+            now,
+            true,
+        );
+        assert_eq!(own.trust, TrustStatus::Trusted);
+        assert!(!own.message.contains("trust list"));
+        let late = inspect::evaluate_with_lists(&leaf, &[], &[], &listed, now + 7200, true);
+        assert_eq!(late.trust, TrustStatus::NotValidAtSigning);
+        assert!(late.message.contains("EU trusted list"));
+        assert!(inspect::is_ca(&root) && !inspect::is_ca(&leaf));
+    }
+
+    #[test]
+    fn a_trust_list_reads_concatenated_der_or_pem_and_rejects_garbage() {
+        let (root, leaf) = issued_pair(validity());
+        let der = [root.to_der().unwrap(), leaf.to_der().unwrap()].concat();
+        assert_eq!(
+            parse_certificate_list(&der).unwrap(),
+            [root.clone(), leaf.clone()]
+        );
+        let pem = [&root, &leaf]
+            .map(|certificate| {
+                der::EncodePem::to_pem(certificate, der::pem::LineEnding::LF).unwrap()
+            })
+            .join("\n");
+        assert_eq!(
+            parse_certificate_list(pem.as_bytes()).unwrap(),
+            [root, leaf]
+        );
+        assert!(parse_certificate_list(b"").is_err());
+        assert!(parse_certificate_list(b"not certificates").is_err());
+        assert!(parse_certificate_list(&[der.as_slice(), b"\x00\x01"].concat()).is_err());
+        assert!(parse_certificate_list(format!("{pem}\nnotes").as_bytes()).is_err());
+        assert!(parse_certificate_list(&vec![0; MAX_LIST_BYTES + 1]).is_err());
     }
 
     #[test]

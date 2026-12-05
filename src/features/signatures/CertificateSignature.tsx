@@ -23,6 +23,7 @@ import type {
 import { FeatureDialog } from "../../components/FeatureDialog";
 import { SignatureDetails } from "./SignatureDetails";
 import { TrustedCertificates } from "./TrustedCertificates";
+import { TrustLists } from "./TrustLists";
 
 const CERTIFICATION_OPTIONS: [Certification, string][] = [
   ["none", "Do not certify"],
@@ -97,6 +98,10 @@ export function CertificateSignature({
 
   const changeTrust = useCallback((list: CertificateDetails[]) => {
     setTrusted(list);
+    setTrustVersion((version) => version + 1);
+  }, []);
+
+  const recheck = useCallback(() => {
     setTrustVersion((version) => version + 1);
   }, []);
 
@@ -279,7 +284,14 @@ export function CertificateSignature({
           </section>
 
           {trusted && (
-            <TrustedCertificates list={trusted} onChange={changeTrust} onProblem={reportProblem} />
+            <>
+              <TrustedCertificates
+                list={trusted}
+                onChange={changeTrust}
+                onProblem={reportProblem}
+              />
+              <TrustLists onChange={recheck} onProblem={reportProblem} />
+            </>
           )}
 
           {certificate ? (

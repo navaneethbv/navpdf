@@ -42,6 +42,8 @@ pub enum TrustStatus {
 
 pub struct ChainReport {
     pub certificates: Vec<CertificateDetails>,
+    /// The chain itself, signer first, for checks made after it is built.
+    pub links: Vec<Certificate>,
     pub trust: TrustStatus,
     pub message: String,
 }
@@ -185,9 +187,127 @@ pub fn evaluate_chain(
     };
     ChainReport {
         certificates,
+        links: chain.into_iter().cloned().collect(),
         trust,
         message,
     }
+}
+
+/// A list of CA certificates the user loaded, such as one built from the EU Trusted Lists. It is
+/// kept apart from the user's own certificates and vouches only through CA certificates.
+pub struct TrustList {
+    pub name: String,
+    pub certificates: Vec<Certificate>,
+}
+
+/// The largest trust list file read, and the most certificates kept from one.
+pub const MAX_LIST_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_LIST_CERTIFICATES: usize = 5000;
+
+/// Reads a trust list: DER certificates one after the other, or PEM `CERTIFICATE` blocks. Any
+/// part that is not a certificate makes the whole file refused.
+pub fn parse_certificate_list(data: &[u8]) -> Result<Vec<Certificate>, String> {
+    use der::{Decode, DecodePem, Reader, SliceReader};
+    const DAMAGED: &str = "The file is not a list of X.509 certificates.";
+    if data.len() > MAX_LIST_BYTES {
+        return Err("The trust list file is too large.".into());
+    }
+    let mut certificates = Vec::new();
+    if let Ok(text) = std::str::from_utf8(data) {
+        if text.contains("-----BEGIN") {
+            const END: &str = "-----END CERTIFICATE-----";
+            let mut rest = text.trim();
+            while !rest.is_empty() {
+                if !rest.starts_with("-----BEGIN CERTIFICATE-----") {
+                    return Err(DAMAGED.into());
+                }
+                let end = rest.find(END).ok_or(DAMAGED)? + END.len();
+                certificates.push(Certificate::from_pem(&rest[..end]).map_err(|_| DAMAGED)?);
+                rest = rest[end..].trim_start();
+                if certificates.len() > MAX_LIST_CERTIFICATES {
+                    return Err("The trust list has too many certificates.".into());
+                }
+            }
+        }
+    }
+    if certificates.is_empty() {
+        let mut reader = SliceReader::new(data).map_err(|_| DAMAGED)?;
+        while !reader.is_finished() {
+            certificates.push(Certificate::decode(&mut reader).map_err(|_| DAMAGED)?);
+            if certificates.len() > MAX_LIST_CERTIFICATES {
+                return Err("The trust list has too many certificates.".into());
+            }
+        }
+    }
+    if certificates.is_empty() {
+        return Err(DAMAGED.into());
+    }
+    Ok(certificates)
+}
+
+/// Whether a certificate may issue others: a CA in its basic constraints and, when it states its
+/// key usage, allowed to sign certificates.
+pub fn is_ca(certificate: &Certificate) -> bool {
+    use der::Decode;
+    use x509_cert::ext::pkix::{BasicConstraints, KeyUsage, KeyUsages};
+    let extensions: Vec<_> = certificate
+        .tbs_certificate
+        .extensions
+        .iter()
+        .flatten()
+        .collect();
+    let constraints = extensions
+        .iter()
+        .find(|extension| extension.extn_id == const_oid::db::rfc5280::ID_CE_BASIC_CONSTRAINTS)
+        .and_then(|extension| BasicConstraints::from_der(extension.extn_value.as_bytes()).ok());
+    if !constraints.is_some_and(|constraints| constraints.ca) {
+        return false;
+    }
+    extensions
+        .iter()
+        .find(|extension| extension.extn_id == const_oid::db::rfc5280::ID_CE_KEY_USAGE)
+        .is_none_or(|extension| {
+            KeyUsage::from_der(extension.extn_value.as_bytes())
+                .is_ok_and(|usage| usage.0.contains(KeyUsages::KeyCertSign))
+        })
+}
+
+/// The chain against the user's own certificates, then, when none of them vouches, against each
+/// loaded trust list. A list vouches only when every certificate above the signer's up to the one
+/// it lists is a CA, and only for a signer whose certificate allows signing; the message names
+/// the list.
+pub fn evaluate_with_lists(
+    leaf: &Certificate,
+    embedded: &[&Certificate],
+    anchors: &[Certificate],
+    lists: &[TrustList],
+    signed_at: u64,
+    signer_may_sign: bool,
+) -> ChainReport {
+    let own = evaluate_chain(leaf, embedded, anchors, signed_at);
+    if own.trust != TrustStatus::NotTrusted || !signer_may_sign {
+        return own;
+    }
+    for list in lists {
+        let mut report = evaluate_chain(leaf, embedded, &list.certificates, signed_at);
+        let Some(index) = report.certificates.iter().position(|link| link.trusted) else {
+            continue;
+        };
+        // A list vouches for issuers, never directly for a signer's own certificate.
+        if index == 0 || !report.links[1..=index].iter().all(is_ca) {
+            continue;
+        }
+        let subject = report.certificates[index].subject.clone();
+        report.message = match report.trust {
+            TrustStatus::Trusted => format!(
+                "The signer's certificate leads to {subject}, listed in the trust list \"{}\".",
+                list.name
+            ),
+            _ => format!("{} (trust list \"{}\")", report.message, list.name),
+        };
+        return report;
+    }
+    own
 }
 
 /// Seconds since the Unix epoch for a PDF date such as `D:20261024153000+02'00'`.

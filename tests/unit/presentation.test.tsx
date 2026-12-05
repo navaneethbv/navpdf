@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { nextPage, Presentation } from "../../src/features/viewer/Presentation";
+import { endsPresentation, nextPage, Presentation } from "../../src/features/viewer/Presentation";
 import { useWorkspace } from "../../src/stores/workspace";
+import { savePreferences } from "../../src/services/native";
+import { defaultPreferences } from "../../src/types/document";
+
+vi.mock("../../src/services/native", () => ({ savePreferences: vi.fn(async () => {}) }));
 
 function controller(pages = 3) {
   const render = vi.fn(() => ({ promise: Promise.resolve(), cancel: vi.fn() }));
@@ -25,6 +29,8 @@ function controller(pages = 3) {
 afterEach(() => {
   vi.useRealTimers();
   useWorkspace.getState().reset();
+  const local = useWorkspace.getState().local;
+  useWorkspace.getState().set({ local: { ...local, preferences: defaultPreferences } });
 });
 
 describe("Present mode", () => {
@@ -88,5 +94,37 @@ describe("Present mode", () => {
       vi.advanceTimersByTime(5000);
     });
     expect(screen.getByRole("dialog").getAttribute("aria-label")).toBe("Presentation, page 1 of 3");
+  });
+
+  it("remembers the advance and loop choices with the preferences", () => {
+    render(<Presentation controller={controller() as never} onClose={vi.fn()} />);
+    fireEvent.click(screen.getByLabelText("Loop"));
+    fireEvent.change(screen.getByLabelText("Advance automatically"), { target: { value: "10" } });
+    const saved = vi.mocked(savePreferences).mock.calls.at(-1)?.[0];
+    expect(saved).toMatchObject({ presentLoop: true, presentAdvance: 10 });
+    expect(useWorkspace.getState().local.preferences).toMatchObject({
+      presentLoop: true,
+      presentAdvance: 10,
+    });
+  });
+
+  it("keeps presenting on Escape when the preference says so, and ends on Command-L", () => {
+    expect(endsPresentation({ key: "Escape", ctrlKey: false, metaKey: false }, true)).toBe(true);
+    expect(endsPresentation({ key: "Escape", ctrlKey: false, metaKey: false }, false)).toBe(false);
+    expect(endsPresentation({ key: "l", ctrlKey: true, metaKey: false }, false)).toBe(true);
+    expect(endsPresentation({ key: "L", ctrlKey: false, metaKey: true }, false)).toBe(true);
+    expect(endsPresentation({ key: "l", ctrlKey: false, metaKey: false }, true)).toBe(false);
+    const local = useWorkspace.getState().local;
+    useWorkspace.getState().set({
+      local: { ...local, preferences: { ...defaultPreferences, presentEscapeEnds: false } },
+    });
+    const onClose = vi.fn();
+    render(<Presentation controller={controller() as never} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    fireEvent(dialog, new Event("cancel", { cancelable: true }));
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(dialog, { key: "l", metaKey: true });
+    expect(onClose).toHaveBeenCalledOnce();
   });
 });

@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import { selectedCommentIds, useWorkspace } from "../stores/workspace";
 import { pastesComments } from "../features/annotations/comment-clipboard";
-import { ViewerController } from "../features/viewer/controller";
+import { FORM_REMINDER, ViewerController } from "../features/viewer/controller";
+import { updatePreferences } from "../features/settings/update-preferences";
 import { ViewerHost } from "../features/viewer/ViewerHost";
 import { Sidebar } from "../features/viewer/Sidebar";
 import { Properties } from "../features/annotations/Properties";
@@ -33,6 +34,7 @@ import { CommandPalette } from "../features/tools/CommandPalette";
 import { ToolPanel } from "../features/tools/ToolPanel";
 import { PageWorkspace } from "../features/pages/PageWorkspace";
 import { PrintDialog } from "../features/pages/PrintDialog";
+import { RenameDocumentDialog } from "../features/document/RenameDocumentDialog";
 import { CreatePdfDialog } from "../features/pages/CreatePdfDialog";
 import { AnnotationToolbar } from "../features/annotations/AnnotationToolbar";
 import { AnnotationNoteDialog } from "../features/annotations/AnnotationNoteDialog";
@@ -373,6 +375,14 @@ function menuActions(
       },
     ],
     [
+      "toggle-rulers",
+      () => void updatePreferences({ showRulers: !state.local.preferences.showRulers }),
+    ],
+    [
+      "toggle-page-boxes",
+      () => void updatePreferences({ showPageBoxes: !state.local.preferences.showPageBoxes }),
+    ],
+    [
       "night-mode",
       () => {
         if (state.document) state.set({ nightMode: !state.nightMode });
@@ -387,6 +397,12 @@ function menuActions(
       "revert",
       () => {
         if (state.document) session.revert();
+      },
+    ],
+    [
+      "rename-document",
+      () => {
+        if (state.document) state.set({ activeModal: "rename-document" });
       },
     ],
     [
@@ -639,6 +655,18 @@ export default function App() {
         <div className="error-banner notice-banner">
           <Info size={17} />
           <span>{s.formNotice}</span>
+          {s.formNotice === FORM_REMINDER && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => {
+                s.set({ formNotice: null });
+                void updatePreferences({ showFormReminder: false });
+              }}
+            >
+              Don't show again
+            </button>
+          )}
           <button
             type="button"
             className="icon-button"
@@ -1004,6 +1032,9 @@ export default function App() {
         )}
         {s.activeModal === "present" && controller?.pdf && (
           <Presentation controller={controller} onClose={() => s.set({ activeModal: null })} />
+        )}
+        {s.activeModal === "rename-document" && s.document && (
+          <RenameDocumentDialog onClose={() => s.set({ activeModal: null })} />
         )}
         {s.activeModal === "page-workspace" && (
           <PageWorkspace controller={controller} onClose={() => s.set({ activeModal: null })} />

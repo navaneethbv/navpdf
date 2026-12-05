@@ -17,6 +17,8 @@ import {
   Scan,
   MoveHorizontal,
   MessageSquareOff,
+  Ruler,
+  Frame,
   ScanText,
   ZoomIn,
   ChevronUp,
@@ -51,6 +53,8 @@ import type { ViewerController } from "../features/viewer/controller";
 import type { Layout, ToolMode } from "../types/document";
 import { formatBytes } from "../features/compress/CompressDialog";
 import { PinnedTools } from "./PinnedTools";
+import { ContextMenu } from "../components/ContextMenu";
+import { updatePreferences } from "../features/settings/update-preferences";
 
 type ControllerProps = { controller: ViewerController | null };
 export function Toolbar({
@@ -76,6 +80,7 @@ export function Toolbar({
   );
   if (s.document && !tabs.some((tab) => tab.id === s.document?.id))
     tabs.push({ id: s.document.id, name: s.document.name, dirty: s.dirty });
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number } | null>(null);
   const toggleMode = (mode: ToolMode) => s.set({ toolMode: s.toolMode === mode ? null : mode });
   return (
     <>
@@ -101,6 +106,14 @@ export function Toolbar({
                     title={tab.name}
                     disabled={s.busy}
                     onClick={() => switchTab?.(tab.id)}
+                    onDoubleClick={() => {
+                      if (shown) s.set({ activeModal: "rename-document" });
+                    }}
+                    onContextMenu={(event) => {
+                      if (!shown) return;
+                      event.preventDefault();
+                      setTabMenu({ x: event.clientX, y: event.clientY });
+                    }}
                   >
                     <Files size={17} />
                     <span>{tab.name}</span>
@@ -119,6 +132,17 @@ export function Toolbar({
               );
             })}
           </ul>
+        )}
+        {tabMenu && (
+          <ContextMenu
+            x={tabMenu.x}
+            y={tabMenu.y}
+            onClose={() => {
+              setTabMenu(null);
+            }}
+            actions={[{ id: "rename", label: "Rename…" }]}
+            onAction={() => s.set({ activeModal: "rename-document" })}
+          />
         )}
         <button
           className="create-button"
@@ -565,6 +589,24 @@ export function NavigationRail({ controller }: Readonly<ControllerProps>) {
               }
             >
               <MessageSquareOff size={18} /> {s.commentsHidden ? "Show comments" : "Hide comments"}
+            </button>
+            <button
+              aria-label="Rulers"
+              aria-pressed={s.local.preferences.showRulers}
+              onClick={() =>
+                void updatePreferences({ showRulers: !s.local.preferences.showRulers })
+              }
+            >
+              <Ruler size={18} /> Rulers
+            </button>
+            <button
+              aria-label="Art, trim and bleed boxes"
+              aria-pressed={s.local.preferences.showPageBoxes}
+              onClick={() =>
+                void updatePreferences({ showPageBoxes: !s.local.preferences.showPageBoxes })
+              }
+            >
+              <Frame size={18} /> Page boxes
             </button>
             <button
               aria-label={s.nightMode ? "Disable night mode" : "Enable night mode"}

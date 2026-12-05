@@ -5,6 +5,22 @@ Use the [delivery tracker](DELIVERY-PHASES.md) for current status and the [accep
 Paths under ignored `output/` identify local artifacts and may not exist in another checkout.
 Older source and executable hashes identify only the build tested in their entry.
 
+## December 5 PDFCraft December gap batches 21 to 23
+
+The [December gap programme](PDFCRAFT-DECEMBER-GAPS.md) compares upstream `dc3ad35` with `4effd98`; [ADR 0023](adr/0023-file-rename-field-locks-and-trust-lists.md) records the decisions.
+This Linux container has Node 22.23.5, not the Node 24 used by CI, and runs as root.
+Lint, typecheck, formatting, the production build, `cargo fmt --check`, Clippy with `-D warnings` and `git diff --check` pass.
+The frontend suite passes 1,261 tests across 174 files, with 84.16% statements, 76.19% branches, 82.48% functions and 87.15% lines; the coverage gates pass.
+The native suite passes 183 tests, ignores 2 and fails 2, `filesystem::tests::unwritable_destination_directory_keeps_the_original` and `signatures::tests::legacy_assets_stay_listed_when_the_upgrade_cannot_be_written`.
+Both expect a read-only directory to refuse writes, which root ignores; the same test binary run as the unprivileged `nobody` user passes both.
+
+Focused checks cover ruler tick spacing and page box outlines on real PDF.js viewports, presentation keys and saved advance and loop choices, and the form reminder and its preference.
+Field paste tests reload saved output with pdf-lib and PDF.js and check names, values, separate appearance streams, rotation-aware offsets and refused signature fields.
+Bookmark suggestion tests use tagged and untagged synthetic documents, and paragraph spacing tests check the placed line offsets.
+Native tests cover rename name rules, no-clobber, refused unsaved or changed sources, field locks from `/Lock` and FieldMDP references, an invalid result after a locked field changes, and trust lists that vouch only through CA certificates.
+The rename, Print marks and trust-list dialogs were exercised with mocked native commands only.
+Packaged NavPDF, physical printing, Preview and Acrobat acceptance were not run; the Linux container cannot build or launch the macOS bundle.
+
 ## PR #75 quality follow-up
 
 The GitHub check annotations listed 45 SonarCloud findings and one Codacy finding on `d0c1fff`.

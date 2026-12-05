@@ -9,7 +9,11 @@ import {
   Underline,
 } from "lucide-react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import type { TextAlignment, TextFontFace } from "../../services/document-commands";
+import {
+  MAX_PARAGRAPH_SPACING,
+  type TextAlignment,
+  type TextFontFace,
+} from "../../services/document-commands";
 import { readPageTextStyles, type PageTextStyle } from "../../services/pdf/text-styles";
 
 export interface TextStyle {
@@ -21,6 +25,8 @@ export interface TextStyle {
   color: string;
   alignment: TextAlignment;
   lineSpacing: number;
+  /** Space after each paragraph, in points. */
+  paragraphSpacing: number;
 }
 
 export const DEFAULT_TEXT_STYLE: TextStyle = {
@@ -32,7 +38,11 @@ export const DEFAULT_TEXT_STYLE: TextStyle = {
   color: "#24332d",
   alignment: "left",
   lineSpacing: 1,
+  paragraphSpacing: 0,
 };
+
+/** Line spacing offered as presets; any multiple from 0.5 to 4 can be typed. */
+export const LINE_SPACINGS = [1, 1.15, 1.5, 2] as const;
 
 const FACE_LABELS: Record<TextFontFace, string> = {
   sans: "Helvetica",
@@ -244,19 +254,44 @@ export function TextStyleControls({
           <label htmlFor={`${ids}-spacing`} className="setting-title">
             Line spacing
           </label>
-          <select
+          <input
             id={`${ids}-spacing`}
+            type="number"
+            min={0.5}
+            max={4}
+            step={0.05}
+            list={`${ids}-spacings`}
             value={value.lineSpacing}
             onChange={(e) => {
-              update({ lineSpacing: Number(e.target.value) });
+              const spacing = Number(e.target.value);
+              if (spacing >= 0.5 && spacing <= 4) update({ lineSpacing: spacing });
             }}
-            className="select-input"
-          >
-            <option value={1}>Single</option>
-            <option value={1.15}>1.15</option>
-            <option value={1.5}>1.5</option>
-            <option value={2}>Double</option>
-          </select>
+            className="text-input"
+          />
+          <datalist id={`${ids}-spacings`}>
+            {LINE_SPACINGS.map((spacing) => (
+              <option key={spacing} value={spacing} />
+            ))}
+          </datalist>
+        </div>
+        <div className="setting-group">
+          <label htmlFor={`${ids}-paragraph`} className="setting-title">
+            Space after paragraphs (pt)
+          </label>
+          <input
+            id={`${ids}-paragraph`}
+            type="number"
+            min={0}
+            max={MAX_PARAGRAPH_SPACING}
+            step={1}
+            value={value.paragraphSpacing}
+            onChange={(e) => {
+              const spacing = Number(e.target.value);
+              if (spacing >= 0 && spacing <= MAX_PARAGRAPH_SPACING)
+                update({ paragraphSpacing: spacing });
+            }}
+            className="text-input"
+          />
         </div>
         <div className="setting-group">
           <label htmlFor={`${ids}-color`} className="setting-title">

@@ -64,6 +64,28 @@ it("saves field properties, duplicates fields and sets the tab order", async () 
   expect(await readTabOrder(saved(current))).toBe("C");
 });
 
+it("copies a field and pastes it as a field of its own on the chosen page", async () => {
+  useWorkspace.getState().set({ document: { id: "doc-1" } as never, page: 2 });
+  const current = controllerFor(await formBytes());
+  render(<FieldPropertiesDialog controller={current as never} onClose={() => {}} />);
+  const paste = await screen.findByRole("button", { name: "Paste as new fields" });
+  expect(paste).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+  expect(screen.getByText("Copied: first")).toBeTruthy();
+  expect(screen.getByLabelText<HTMLInputElement>("Page to paste on").value).toBe("2");
+  fireEvent.click(paste);
+  expect(await screen.findByText(/Pasted first_2 on page 2/)).toBeTruthy();
+  const form = (await PDFDocument.load(saved(current))).getForm();
+  expect(form.getTextField("first").acroField.getWidgets()).toHaveLength(1);
+  expect(form.getTextField("first_2").acroField.getWidgets()).toHaveLength(1);
+  // Fields copied from one document are not offered in another.
+  useWorkspace.getState().set({ document: { id: "doc-2" } as never });
+  render(<FieldPropertiesDialog controller={current as never} onClose={() => {}} />);
+  await vi.waitFor(() =>
+    expect(screen.getAllByText(/Nothing copied yet/).length).toBeGreaterThan(0),
+  );
+});
+
 it("reports invalid duplicate ranges without editing", async () => {
   const current = controllerFor(await formBytes());
   render(<FieldPropertiesDialog controller={current as never} onClose={() => {}} />);

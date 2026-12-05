@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { ViewerController } from "./controller";
 import { useWorkspace } from "../../stores/workspace";
+import { updatePreferences } from "../settings/update-preferences";
 
 /** Auto-advance choices in seconds; 0 waits for a click or key. */
 export const ADVANCE_SECONDS = [0, 3, 5, 10, 20, 30, 60] as const;
@@ -16,6 +17,15 @@ export function nextPage(page: number, pages: number, step: 1 | -1, loop: boolea
   return next < 1 ? pages : 1;
 }
 
+/** Command-L or Control-L ends a presentation whatever the Escape preference says. */
+export function endsPresentation(
+  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey">,
+  escapeEnds: boolean,
+) {
+  if (event.key === "Escape") return escapeEnds;
+  return (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l";
+}
+
 function usesControlKeys(event: KeyboardEvent): boolean {
   if (!(event.target instanceof Element)) return false;
   if (event.target.closest("select, input")) return true;
@@ -25,10 +35,23 @@ function usesControlKeys(event: KeyboardEvent): boolean {
   );
 }
 
+const FORWARD_KEYS = new Set([" ", "ArrowRight", "ArrowDown", "PageDown", "Enter"]);
+const BACK_KEYS = new Set(["ArrowLeft", "ArrowUp", "PageUp", "Backspace"]);
+
+/** The page change a key asks for, or null for keys a presentation leaves alone. */
+function keyMove(event: KeyboardEvent, pages: number): { page: number } | { step: 1 | -1 } | null {
+  if (event.key === "Home") return { page: 1 };
+  if (event.key === "End") return { page: pages };
+  if (FORWARD_KEYS.has(event.key)) return { step: event.shiftKey && event.key === " " ? -1 : 1 };
+  if (BACK_KEYS.has(event.key)) return { step: -1 };
+  return null;
+}
+
 /**
  * Present mode: one page at a time on a black screen. Click, Space, Page Down or the right arrow
- * goes forward; Shift-click, Backspace, Page Up or the left arrow goes back; Escape ends it.
- * Pages can advance on their own and loop. Page transitions stored in the PDF are not animated.
+ * goes forward; Shift-click, Backspace, Page Up or the left arrow goes back; Escape (unless the
+ * preference turns it off) or Command-L / Control-L ends it. Pages can advance on their own and
+ * loop; both choices are remembered. Page transitions stored in the PDF are not animated.
  */
 export function Presentation({
   controller,
@@ -39,8 +62,12 @@ export function Presentation({
   const [page, setPage] = useState(() =>
     Math.min(Math.max(1, useWorkspace.getState().page), pages),
   );
-  const [seconds, setSeconds] = useState<number>(0);
-  const [loop, setLoop] = useState(false);
+  const preferences = useWorkspace((state) => state.local.preferences);
+  const seconds = (ADVANCE_SECONDS as readonly number[]).includes(preferences.presentAdvance)
+    ? preferences.presentAdvance
+    : 0;
+  const loop = preferences.presentLoop;
+  const escapeEnds = preferences.presentEscapeEnds;
   const [error, setError] = useState("");
   const root = useRef<HTMLDialogElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -77,12 +104,14 @@ export function Presentation({
     let wasFullscreen = document.fullscreenElement === content;
     const leave = () => {
       const fullscreen = document.fullscreenElement === content;
-      if (wasFullscreen && !fullscreen) onClose();
+      // The system leaves full screen on Escape by itself; when Escape should not end the
+      // presentation, it carries on in the window instead.
+      if (wasFullscreen && !fullscreen && escapeEnds) onClose();
       wasFullscreen = fullscreen;
     };
     document.addEventListener("fullscreenchange", leave);
     return () => document.removeEventListener("fullscreenchange", leave);
-  }, [onClose]);
+  }, [escapeEnds, onClose]);
 
   useEffect(() => {
     if (!pdf || !canvas.current) return;
@@ -129,21 +158,23 @@ export function Presentation({
   useEffect(() => {
     const dialog = root.current;
     const onKeyDown = (event: KeyboardEvent) => {
-      const forward = [" ", "ArrowRight", "ArrowDown", "PageDown", "Enter"];
-      const back = ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"];
-      if (event.key === "Escape") onClose();
-      else if (usesControlKeys(event)) return;
-      else if (event.key === "Home") setPage(1);
-      else if (event.key === "End") setPage(pages);
-      else if (forward.includes(event.key)) step(event.shiftKey && event.key === " " ? -1 : 1);
-      else if (back.includes(event.key)) step(-1);
-      else return;
+      if (endsPresentation(event, escapeEnds)) {
+        onClose();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        return;
+      } else {
+        const move = usesControlKeys(event) ? null : keyMove(event, pages);
+        if (!move) return;
+        if ("page" in move) setPage(move.page);
+        else step(move.step);
+      }
       event.preventDefault();
       event.stopPropagation();
     };
     dialog?.addEventListener("keydown", onKeyDown);
     return () => dialog?.removeEventListener("keydown", onKeyDown);
-  }, [onClose, pages, step]);
+  }, [escapeEnds, onClose, pages, step]);
 
   return (
     <dialog
@@ -152,7 +183,7 @@ export function Presentation({
       aria-label={`Presentation, page ${page} of ${pages}`}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (escapeEnds) onClose();
       }}
     >
       <div className="presentation-stage" ref={stage} tabIndex={-1}>
@@ -184,7 +215,9 @@ export function Presentation({
             <select
               aria-label="Advance automatically"
               value={seconds}
-              onChange={(event) => setSeconds(Number(event.target.value))}
+              onChange={(event) =>
+                void updatePreferences({ presentAdvance: Number(event.target.value) })
+              }
             >
               {ADVANCE_SECONDS.map((value) => (
                 <option key={value} value={value}>
@@ -197,7 +230,7 @@ export function Presentation({
             <input
               type="checkbox"
               checked={loop}
-              onChange={(event) => setLoop(event.target.checked)}
+              onChange={(event) => void updatePreferences({ presentLoop: event.target.checked })}
             />{" "}
             Loop
           </label>

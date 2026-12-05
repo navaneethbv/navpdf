@@ -41,6 +41,10 @@ On November 15 the user asked for the latest upstream features; the [mid-Novembe
 Batch 18 adds three optimizer discards, attachment descriptions, form tab numbers, a `_Redacted` save name, clickable plain-text web addresses and web bookmarks.
 Batch 19 adds redaction marks by regular expression and batch 20 adds printer marks, hairline fixing and device colour conversion under [ADR 0022](adr/0022-regular-expressions-text-links-and-print-production.md).
 The [November 15 code review](CODE-REVIEW-2026-11-15.md) lists open findings; none is fixed by claim alone.
+On December 5 the user asked for the latest upstream changes again; the [December gap programme](PDFCRAFT-DECEMBER-GAPS.md) records each of the 14 changed entries as implemented, deferred or declined.
+Batch 21 adds rulers, page box outlines, presentation preferences and a form reminder preference.
+Batch 22 adds form field copy and paste, reviewed bookmark suggestions from tags or text size, and free line and paragraph spacing for placed text.
+Batch 23 adds renaming the open file, printer marks on the print copy, field lock checks for signatures and loaded trust lists under [ADR 0023](adr/0023-file-rename-field-locks-and-trust-lists.md).
 
 ## Phase status and remaining gates
 
@@ -70,6 +74,7 @@ Reopened phases stay open until their remaining native and independent-reader ga
    Poster output has independent service-level checks, while XFDF, ZIP splits, accessibility reports and all second-batch native workflows remain open.
 3. Finish the per-entry PDFCraft comparison, map source/tests and deliberate exclusions, then scope remaining compatible implementations in delivery order.
    Batches 12 to 17 need native save, close and reopen checks in NavPDF and Preview, Acrobat checks for 3D annotations, and Tesseract checks on Windows and Linux.
+   Batches 21 to 23 need native rendering checks for rulers and page boxes, pasted fields and spacing in Preview and Acrobat, renaming on macOS and Windows file systems, physical printing with marks, and Acrobat comparison of field-lock and trust-list results.
 4. Renew combined form, signature-storage, revision, OCR and save/recovery workflows on the current native build.
    Include rotated/cropped pages, mixed sizes, non-ASCII text, long-lived sessions and independent appearance checks.
 5. Complete Phase 9 release gates against that candidate without treating automated acceptance scripts as GUI or distribution acceptance.
@@ -88,7 +93,7 @@ Reopened phases stay open until their remaining native and independent-reader ga
   The October 16 capture did not reliably reflect the modal accessibility tree.
 - Scanner acquisition, automatic document-edge/perspective correction, arbitrary text reflow, PDF/A conversion/validation, accessibility remediation and additional annotation/form tools remain broader capability gaps.
   OCR correction edits app-owned layers; Office exports reconstruct text and do not preserve general source layout.
-- Signature trust stores, revocation, timestamps and long-term validation, automation interfaces, localization and docking remain outside the delivered PDFCraft subset.
+- Operating system trust stores, trusted list XML and its signatures, revocation, timestamps and long-term validation, automation interfaces, localization and docking remain outside the delivered PDFCraft subset.
   Embedded-script execution and automatic external actions remain excluded.
 - Large-document native revision recycling, timer/serialization cost and process memory still need measurement.
   Use `npm run perf:fixture`, `npm run perf:probe` and `npm run perf:drive`; earlier measurements are not current performance results.

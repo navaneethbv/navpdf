@@ -17,14 +17,14 @@ const TASKS: [Task, string][] = [
   ["colors", "Convert colours"],
 ];
 
-const MARKS = [
+export const MARKS = [
   ["trimMarks", "Trim marks at the corners of the trim box"],
   ["bleedMarks", "Bleed marks (dashed) at the bleed box"],
   ["registrationMarks", "Registration targets on each side"],
   ["colorBars", "Colour bar (cyan, magenta, yellow, black and three greys)"],
   ["pageInformation", "Page information (file name, page number and date)"],
 ] as const;
-type MarkKey = (typeof MARKS)[number][0];
+export type MarkKey = (typeof MARKS)[number][0];
 
 /** The 1-based pages a range names, or none for a blank range, which means every page. */
 function pagesOf(range: string, total: number) {

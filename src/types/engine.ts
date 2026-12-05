@@ -220,6 +220,12 @@ export interface SignRequest {
   appearance?: SignatureAppearance;
 }
 
+/** A loaded trust list, such as a national or EU list exported as certificates. */
+export interface TrustListSummary {
+  name: string;
+  certificates: number;
+}
+
 export interface CertificateDetails {
   subject: string;
   issuer: string;

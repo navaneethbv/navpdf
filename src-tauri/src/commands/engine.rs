@@ -705,7 +705,11 @@ pub async fn engine_verify_signatures(
     let root = state.root.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = fs::read(&original).map_err(|_| "The opened PDF could not be read.")?;
-        sign::verify_with(&bytes, &super::trust::load(&root))
+        sign::verify_with_lists(
+            &bytes,
+            &super::trust::load(&root),
+            &super::trust::load_lists(&root),
+        )
     })
     .await
     .map_err(|_| "The signatures could not be checked.")?

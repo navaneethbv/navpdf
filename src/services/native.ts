@@ -64,6 +64,11 @@ export async function sourceStatus(id: string): Promise<SourceStatus> {
   if (!native) return { changed: false, missing: false };
   return await invoke<SourceStatus>("source_status", { id });
 }
+/** Renames an open document's file in its own folder; the extension is kept. */
+export async function renameDocument(id: string, name: string): Promise<{ name: string }> {
+  if (!native) throw new Error("Renaming a file needs the NavPDF desktop app.");
+  return await invoke<{ name: string }>("rename_document", { id, name });
+}
 /** Opens a document's saved file again as a new document, for Revert and reloading. */
 export async function reopenDocument(id: string): Promise<DocumentDescriptor> {
   if (native) return await invoke<DocumentDescriptor>("reopen_document", { id });

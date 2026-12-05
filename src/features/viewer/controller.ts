@@ -164,6 +164,19 @@ function searchTextItem(item: unknown): string {
   return textItem.str + (textItem.hasEOL ? "\n" : "");
 }
 
+/** The dismissible reminder for ordinary fillable forms; safety notices replace it. */
+export const FORM_REMINDER = "This document has fields you can fill in.";
+
+/** Whether a field kind is one a reader fills in, not a signature or a push button. */
+function fillable(field: { type?: string; subtype?: string }) {
+  return (
+    field.type !== "signature" &&
+    field.subtype !== "Sig" &&
+    field.type !== "button" &&
+    field.type !== undefined
+  );
+}
+
 async function inspectDocumentCapabilities(pdf: PDFDocumentProxy) {
   const result: {
     formNotice: string | null;
@@ -195,6 +208,16 @@ async function inspectDocumentCapabilities(pdf: PDFDocumentProxy) {
         }),
       ),
     );
+    const fields = [...(fieldObjects?.values() ?? [])].flat() as {
+      type?: string;
+      subtype?: string;
+    }[];
+    if (
+      !result.formNotice &&
+      useWorkspace.getState().local.preferences.showFormReminder &&
+      fields.some(fillable)
+    )
+      result.formNotice = FORM_REMINDER;
   } catch {
     // Field inspection is best effort for malformed forms.
   }
