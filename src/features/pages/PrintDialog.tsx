@@ -1,6 +1,31 @@
 import { useState, useEffect, useRef } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { native, printDocument } from "../../services/native";
+import { prepressDocument } from "../../services/engine";
+import { MARKS, type MarkKey } from "./PrintProductionDialog";
+
+/** The print copy with printer marks around every page, drawn by the local engine. */
+export async function withPrinterMarks(
+  bytes: Uint8Array,
+  marks: ReadonlySet<MarkKey>,
+  fileName: string,
+): Promise<Uint8Array> {
+  const result = await prepressDocument(bytes, {
+    kind: "addPrinterMarks",
+    options: {
+      trimMarks: marks.has("trimMarks"),
+      bleedMarks: marks.has("bleedMarks"),
+      registrationMarks: marks.has("registrationMarks"),
+      colorBars: marks.has("colorBars"),
+      pageInformation: marks.has("pageInformation"),
+      weight: 0.25,
+      fileName,
+      date: new Date().toISOString().slice(0, 10),
+    },
+    pages: [],
+  });
+  return result.bytes ?? bytes;
+}
 import { Printer, X } from "lucide-react";
 import { useWorkspace } from "../../stores/workspace";
 import { extractPages } from "../../services/document-commands";
@@ -35,6 +60,8 @@ export function PrintDialog({
   const [asImage, setAsImage] = useState(false);
   const [grayscale, setGrayscale] = useState(false);
   const [dpi, setDpi] = useState(150);
+  /** Printer marks drawn on the print copy only; none means no marks. */
+  const [marks, setMarks] = useState<ReadonlySet<MarkKey>>(new Set());
   const [preview, setPreview] = useState<PDFDocumentProxy | null>(null);
   const [previewPage, setPreviewPage] = useState(1);
   const closed = useRef(false);
@@ -55,7 +82,7 @@ export function PrintDialog({
   useEffect(() => () => void previewTask.current?.destroy(), []);
   useEffect(
     () => clearPreview(),
-    [rangeMode, customRange, subset, reverse, content, asImage, grayscale, dpi],
+    [rangeMode, customRange, subset, reverse, content, asImage, grayscale, dpi, marks],
   );
   const [hasMixedDimensions, setHasMixedDimensions] = useState(false);
   const [mixedDimensionsNote, setMixedDimensionsNote] = useState("");
@@ -113,6 +140,7 @@ export function PrintDialog({
     const unchanged = pages.length === totalPages && pages.every((page, index) => page === index);
     let payload: Uint8Array = unchanged ? bytes : await extractPages(bytes, pages);
     payload = await preparePrintContent(payload, content);
+    if (marks.size) payload = await withPrinterMarks(payload, marks, s.document?.name ?? "");
     if (rasterize)
       payload = await rasterizeForPrint(payload, { dpi, grayscale }, () => closed.current);
     return { payload, pages: pages.length };
@@ -291,6 +319,30 @@ export function PrintDialog({
             />
             <span>Print as image</span>
           </label>
+          <fieldset className="preset-list">
+            <legend className="setting-title">Marks and bleeds</legend>
+            {MARKS.map(([key, label]) => (
+              <label key={key} className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={marks.has(key)}
+                  disabled={!native}
+                  onChange={(event) => {
+                    const next = new Set(marks);
+                    if (event.target.checked) next.add(key);
+                    else next.delete(key);
+                    setMarks(next);
+                  }}
+                />
+                <span>{label}</span>
+              </label>
+            ))}
+            <span className="field-hint">
+              {native
+                ? "Marks are drawn around each printed page, outside its trim box, on the print copy only; the document is not changed. Pages without room grow, so a fit-to-page print shrinks them."
+                : "Printer marks need the NavPDF desktop app."}
+            </span>
+          </fieldset>
           {rasterize && (
             <div className="setting-group">
               <label className="setting-title" htmlFor="print-resolution">
