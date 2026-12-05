@@ -1977,7 +1977,7 @@ function drawTextContent(
   const offsets = lineOffsets(lines, lineHeight, options.paragraphSpacing);
   for (const [index, line] of lines.entries()) {
     if (!line.text) continue;
-    const lineY = y - offsets[index];
+    const lineY = y - (offsets.at(index) ?? 0);
     const words = line.text.trim().split(/\s+/);
     const runs = parseScriptRuns(line.text);
     const hasScripts = runs.some((run) => run.script !== "normal");

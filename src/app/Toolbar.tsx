@@ -137,7 +137,9 @@ export function Toolbar({
           <ContextMenu
             x={tabMenu.x}
             y={tabMenu.y}
-            onClose={() => setTabMenu(null)}
+            onClose={() => {
+              setTabMenu(null);
+            }}
             actions={[{ id: "rename", label: "Rename…" }]}
             onAction={() => s.set({ activeModal: "rename-document" })}
           />

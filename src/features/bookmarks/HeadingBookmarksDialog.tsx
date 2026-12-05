@@ -54,12 +54,13 @@ export function HeadingBookmarksDialog({ controller, onClose }: Readonly<Documen
   }, [controller, levels]);
 
   const kept = headings?.filter((_, index) => !skipped.has(index)) ?? [];
-  const toggle = (index: number) =>
+  const toggle = (index: number) => {
     setSkipped((old) => {
       const next = new Set(old);
       if (!next.delete(index)) next.add(index);
       return next;
     });
+  };
 
   const save = async () => {
     if (!kept.length) return;
@@ -142,7 +143,9 @@ export function HeadingBookmarksDialog({ controller, onClose }: Readonly<Documen
                     type="checkbox"
                     checked={!skipped.has(index)}
                     disabled={busy}
-                    onChange={() => toggle(index)}
+                    onChange={() => {
+                      toggle(index);
+                    }}
                   />
                   <span>
                     {heading.title} <span className="field-hint">page {heading.page}</span>

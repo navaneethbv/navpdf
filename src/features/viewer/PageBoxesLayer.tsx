@@ -25,7 +25,7 @@ export function PageBoxesLayer({
       void documentBoxes(pdf)
         .then((boxes) => {
           if (abort.signal.aborted || controller.pdf !== pdf) return;
-          const info = boxes[view.id - 1];
+          const info = boxes.at(view.id - 1);
           drawOutlines(view.div, info ? boxOutlines(info, view.viewport) : []);
         })
         .catch(() => {
@@ -33,12 +33,18 @@ export function PageBoxesLayer({
             useWorkspace.getState().set({ error: "The page boxes could not be read." });
         });
     };
-    controller.bus.on("pagerendered", ({ source }: { source: PageView }) => draw(source), {
-      signal: abort.signal,
-    });
+    controller.bus.on(
+      "pagerendered",
+      ({ source }: { source: PageView }) => {
+        draw(source);
+      },
+      {
+        signal: abort.signal,
+      },
+    );
     for (let index = 0; index < pdf.numPages; index++) {
       const view = controller.viewer.getPageView(index) as PageView | undefined;
-      if (view?.div?.isConnected) draw(view);
+      if (view?.div.isConnected) draw(view);
     }
     return () => {
       abort.abort();

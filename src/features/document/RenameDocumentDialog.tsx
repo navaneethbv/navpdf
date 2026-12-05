@@ -70,7 +70,9 @@ export function RenameDocumentDialog({ onClose }: Readonly<{ onClose: () => void
           data-autofocus
           maxLength={255}
           disabled={busy}
-          onChange={(event) => setName(event.target.value)}
+          onChange={(event) => {
+            setName(event.target.value);
+          }}
         />
         <span>{extension}</span>
       </div>

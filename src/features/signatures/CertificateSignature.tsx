@@ -101,7 +101,9 @@ export function CertificateSignature({
     setTrustVersion((version) => version + 1);
   }, []);
 
-  const recheck = useCallback(() => setTrustVersion((version) => version + 1), []);
+  const recheck = useCallback(() => {
+    setTrustVersion((version) => version + 1);
+  }, []);
 
   const trust = async (fingerprint: string) => {
     if (!documentId) return;

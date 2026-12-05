@@ -415,16 +415,20 @@ export function FieldPropertiesDialog({ controller, onClose }: Readonly<Document
               <button
                 type="button"
                 className="button-secondary"
-                disabled={busy || !field || field.kind === "signature"}
-                onClick={() => copy(false)}
+                disabled={busy || field.kind === "signature"}
+                onClick={() => {
+                  copy(false);
+                }}
               >
                 Copy
               </button>
               <button
                 type="button"
                 className="button-secondary"
-                disabled={busy || !field || field.kind === "signature" || !copied.length}
-                onClick={() => copy(true)}
+                disabled={busy || field.kind === "signature" || !copied.length}
+                onClick={() => {
+                  copy(true);
+                }}
               >
                 Add to copied
               </button>
@@ -440,7 +444,9 @@ export function FieldPropertiesDialog({ controller, onClose }: Readonly<Document
                 className="text-input"
                 inputMode="numeric"
                 value={pastePage}
-                onChange={(event) => setPastePage(event.target.value)}
+                onChange={(event) => {
+                  setPastePage(event.target.value);
+                }}
               />
               <button
                 type="button"

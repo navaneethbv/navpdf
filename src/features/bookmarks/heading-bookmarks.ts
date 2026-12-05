@@ -233,7 +233,7 @@ function rankLevels(found: HeadingCandidate[], maxLevels: number) {
   const used = [...new Set(found.map((heading) => heading.level))].sort((a, b) => a - b);
   const rank = new Map(used.map((level, index) => [level, index + 1]));
   return found
-    .map((heading) => ({ ...heading, level: rank.get(heading.level)! }))
+    .map((heading) => ({ ...heading, level: rank.get(heading.level) ?? heading.level }))
     .filter((heading) => heading.level <= maxLevels);
 }
 

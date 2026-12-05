@@ -17,8 +17,12 @@ export function TrustLists({
   useEffect(() => {
     let current = true;
     trustLists()
-      .then((result) => current && setLists(result))
-      .catch((error: unknown) => current && onProblem(String(error)));
+      .then((result) => {
+        if (current) setLists(result);
+      })
+      .catch((error: unknown) => {
+        if (current) onProblem(String(error));
+      });
     return () => {
       current = false;
     };

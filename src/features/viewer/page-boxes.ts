@@ -6,7 +6,6 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { readPageBoxes, type PageBoxInfo } from "../../services/pdf/page-properties";
 
 export type OutlinedBox = "art" | "trim" | "bleed";
-export const BOX_KINDS: readonly OutlinedBox[] = ["bleed", "trim", "art"];
 export const BOX_CLASS = "navpdf-page-boxes";
 
 export interface BoxOutline {
@@ -32,8 +31,12 @@ export function clipRect(box: number[], clip: number[]) {
 
 /** Outlines in page-element pixels for the boxes `info` sets, under the page's viewport. */
 export function boxOutlines(info: PageBoxInfo, viewport: Viewport): BoxOutline[] {
-  return BOX_KINDS.flatMap((kind) => {
-    const box = info[kind];
+  const boxes: [OutlinedBox, number[] | null][] = [
+    ["bleed", info.bleed],
+    ["trim", info.trim],
+    ["art", info.art],
+  ];
+  return boxes.flatMap(([kind, box]) => {
     const clipped = box && clipRect(box, info.crop);
     if (!clipped) return [];
     const [x1, y1] = viewport.convertToViewportPoint(clipped[0], clipped[1]);
