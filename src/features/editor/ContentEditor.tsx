@@ -96,6 +96,7 @@ export function ContentEditor({
         color: [r, g, b],
         alignment: style.alignment,
         lineHeight: style.size * 1.25 * style.lineSpacing,
+        paragraphSpacing: style.paragraphSpacing,
         maxWidth: maxWidth > 0 ? maxWidth : undefined,
       });
 

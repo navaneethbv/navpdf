@@ -123,6 +123,31 @@ it("previews headings and saves them as bookmarks", async () => {
   ]);
 });
 
+it("saves only the suggestions left selected", async () => {
+  const doc = await PDFDocument.create();
+  doc.addPage([300, 300]);
+  const current = controllerFor(await doc.save(), [
+    {
+      items: [
+        textItem("Chapter One", 24, 250),
+        textItem("Running header", 24, 60),
+        textItem("Plain body text on the page", 11, 200),
+        textItem("More plain body text", 11, 180),
+      ],
+    },
+  ]);
+  const close = vi.fn();
+  render(<HeadingBookmarksDialog controller={current as never} onClose={close} />);
+  expect(await screen.findByText(/Suggested from text size/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: /Running header/ }));
+  expect(screen.getByText(/1 of 2 will become bookmarks/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Create Bookmarks" }));
+  await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  expect((await loadBookmarks(savedBytes(current))).map((entry) => entry.title)).toEqual([
+    "Chapter One",
+  ]);
+});
+
 it("does not apply headings found in a document that was replaced", async () => {
   const doc = await PDFDocument.create();
   doc.addPage([300, 300]);

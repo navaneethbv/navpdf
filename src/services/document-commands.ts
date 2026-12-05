@@ -1745,7 +1745,31 @@ export interface InsertTextOptions {
   alignment?: TextAlignment;
   maxWidth?: number;
   lineHeight?: number;
+  /** Extra space after each paragraph, in points; a line break in the text starts a paragraph. */
+  paragraphSpacing?: number;
   opacity?: number;
+}
+
+/** The most space that can be added after a paragraph, in points. */
+export const MAX_PARAGRAPH_SPACING = 144;
+
+/** Each line's distance below the first baseline, with paragraph spacing after paragraph ends. */
+export function lineOffsets(
+  lines: readonly { paragraphEnd: boolean }[],
+  lineHeight: number,
+  paragraphSpacing = 0,
+) {
+  const spacing = clamp(
+    Number.isFinite(paragraphSpacing) ? paragraphSpacing : 0,
+    0,
+    MAX_PARAGRAPH_SPACING,
+  );
+  let extra = 0;
+  return lines.map((line, index) => {
+    const offset = index * lineHeight + extra;
+    if (line.paragraphEnd) extra += spacing;
+    return offset;
+  });
 }
 
 interface TextLine {
@@ -1950,9 +1974,10 @@ function drawTextContent(
   const x = clamp(options.x, box.x, box.x + box.width - 10);
   const y = clamp(options.y, box.y + fontSize, box.y + box.height - fontSize);
   const wrapWidth = options.maxWidth && options.maxWidth > 0 ? options.maxWidth : undefined;
+  const offsets = lineOffsets(lines, lineHeight, options.paragraphSpacing);
   for (const [index, line] of lines.entries()) {
     if (!line.text) continue;
-    const lineY = y - index * lineHeight;
+    const lineY = y - offsets[index];
     const words = line.text.trim().split(/\s+/);
     const runs = parseScriptRuns(line.text);
     const hasScripts = runs.some((run) => run.script !== "normal");
