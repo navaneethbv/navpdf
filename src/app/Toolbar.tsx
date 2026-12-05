@@ -17,6 +17,8 @@ import {
   Scan,
   MoveHorizontal,
   MessageSquareOff,
+  Ruler,
+  Frame,
   ScanText,
   ZoomIn,
   ChevronUp,
@@ -51,6 +53,7 @@ import type { ViewerController } from "../features/viewer/controller";
 import type { Layout, ToolMode } from "../types/document";
 import { formatBytes } from "../features/compress/CompressDialog";
 import { PinnedTools } from "./PinnedTools";
+import { updatePreferences } from "../features/settings/update-preferences";
 
 type ControllerProps = { controller: ViewerController | null };
 export function Toolbar({
@@ -565,6 +568,24 @@ export function NavigationRail({ controller }: Readonly<ControllerProps>) {
               }
             >
               <MessageSquareOff size={18} /> {s.commentsHidden ? "Show comments" : "Hide comments"}
+            </button>
+            <button
+              aria-label="Rulers"
+              aria-pressed={s.local.preferences.showRulers}
+              onClick={() =>
+                void updatePreferences({ showRulers: !s.local.preferences.showRulers })
+              }
+            >
+              <Ruler size={18} /> Rulers
+            </button>
+            <button
+              aria-label="Art, trim and bleed boxes"
+              aria-pressed={s.local.preferences.showPageBoxes}
+              onClick={() =>
+                void updatePreferences({ showPageBoxes: !s.local.preferences.showPageBoxes })
+              }
+            >
+              <Frame size={18} /> Page boxes
             </button>
             <button
               aria-label={s.nightMode ? "Disable night mode" : "Enable night mode"}

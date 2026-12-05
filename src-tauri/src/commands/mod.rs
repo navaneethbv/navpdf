@@ -81,8 +81,22 @@ pub struct Preferences {
     pub tesseract_path: String,
     /// Tesseract language codes such as "eng" or "eng+deu".
     pub tesseract_language: String,
+    /// Rulers along the top and left of the page area.
+    pub show_rulers: bool,
+    /// Outline each page's own art, trim and bleed boxes on screen.
+    pub show_page_boxes: bool,
+    /// Show a reminder when a document has fillable fields.
+    pub show_form_reminder: bool,
+    /// Escape ends a presentation; when off, only Command-L or Control-L ends it.
+    pub present_escape_ends: bool,
+    /// Seconds between pages when presenting; 0 waits for a click.
+    pub present_advance: u32,
+    /// Go back to the first page after the last when presenting.
+    pub present_loop: bool,
 }
 
+/// Seconds between pages a presentation can advance by itself; 0 waits for a click.
+pub const PRESENT_ADVANCE_SECONDS: [u32; 7] = [0, 3, 5, 10, 20, 30, 60];
 /// The most recent files that can be kept.
 pub const MAX_RECENTS: u32 = 50;
 /// The most files whose last view is remembered.
@@ -131,6 +145,12 @@ impl Default for Preferences {
             ocr_engine: "system".into(),
             tesseract_path: String::new(),
             tesseract_language: "eng".into(),
+            show_rulers: false,
+            show_page_boxes: false,
+            show_form_reminder: true,
+            present_escape_ends: true,
+            present_advance: 0,
+            present_loop: false,
         }
     }
 }
@@ -1038,7 +1058,9 @@ fn persist_preferences(state: &AppState, mut preferences: Preferences) -> Result
             return Err("Custom colors must use six-digit hexadecimal values.".into());
         }
     }
-    if preferences.recent_limit > MAX_RECENTS {
+    if preferences.recent_limit > MAX_RECENTS
+        || !PRESENT_ADVANCE_SECONDS.contains(&preferences.present_advance)
+    {
         return Err("Invalid preference value.".into());
     }
     let mut seen = std::collections::HashSet::new();
@@ -1338,6 +1360,9 @@ mod tests {
         assert!(parsed.restore_last_view);
         assert!(!parsed.keep_annotation_tool);
         assert!(parsed.pinned_tools.is_empty());
+        assert!(!parsed.show_rulers && !parsed.show_page_boxes);
+        assert!(parsed.show_form_reminder && parsed.present_escape_ends);
+        assert_eq!(parsed.present_advance, 0);
         let local: LocalData = serde_json::from_str(r#"{"preferences":{},"recents":[]}"#).unwrap();
         assert!(local.views.is_empty());
     }
@@ -1704,6 +1729,34 @@ mod tests {
             candidate.annotation_defaults.insert(kind.into(), value);
             assert!(persist_preferences(&state, candidate).is_err());
         }
+    }
+
+    #[test]
+    fn presentation_advance_must_be_one_of_the_offered_intervals() {
+        let root = tempfile::tempdir().unwrap();
+        let state = test_state(root.path());
+        let kept = Preferences {
+            present_advance: 10,
+            present_loop: true,
+            present_escape_ends: false,
+            ..Preferences::default()
+        };
+        persist_preferences(&state, kept.clone()).unwrap();
+        let original = fs::read(root.path().join("settings.json")).unwrap();
+        for seconds in [1, 7, 61, u32::MAX] {
+            let invalid = Preferences {
+                present_advance: seconds,
+                ..kept.clone()
+            };
+            assert!(persist_preferences(&state, invalid).is_err());
+            assert_eq!(
+                fs::read(root.path().join("settings.json")).unwrap(),
+                original
+            );
+        }
+        let saved = state.local.lock().unwrap().preferences.clone();
+        assert_eq!(saved.present_advance, 10);
+        assert!(saved.present_loop && !saved.present_escape_ends);
     }
 
     #[test]

@@ -103,6 +103,18 @@ export interface Preferences {
   tesseractPath: string;
   /** Tesseract language codes such as "eng" or "eng+deu". */
   tesseractLanguage: string;
+  /** Rulers along the top and left of the page area, in the measuring units. */
+  showRulers: boolean;
+  /** Outline each page's own art, trim and bleed boxes on screen. */
+  showPageBoxes: boolean;
+  /** Show a reminder when a document has fillable fields. Safety notices are always shown. */
+  showFormReminder: boolean;
+  /** Escape ends a presentation; when off, only Command-L or Control-L ends it. */
+  presentEscapeEnds: boolean;
+  /** Seconds between pages when presenting, one of `ADVANCE_SECONDS`; 0 waits for a click. */
+  presentAdvance: number;
+  /** Go back to the first page after the last when presenting. */
+  presentLoop: boolean;
 }
 
 /** The most recent files that can be kept. */
@@ -250,4 +262,10 @@ export const defaultPreferences: Preferences = {
   ocrEngine: "system",
   tesseractPath: "",
   tesseractLanguage: "eng",
+  showRulers: false,
+  showPageBoxes: false,
+  showFormReminder: true,
+  presentEscapeEnds: true,
+  presentAdvance: 0,
+  presentLoop: false,
 };

@@ -147,6 +147,8 @@ pub fn run() {
                 .text("panel-comments", "Comments")
                 .separator()
                 .text("toggle-comments", "Hide or Show All Comments")
+                .text("toggle-rulers", "Rulers")
+                .text("toggle-page-boxes", "Art, Trim and Bleed Boxes")
                 .build()?;
             let read_aloud = SubmenuBuilder::new(app, "Read Out Loud")
                 .text("read-page", "Read This Page Only")

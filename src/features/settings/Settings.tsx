@@ -261,6 +261,46 @@ export function Settings() {
           <label className="check-label">
             <input
               type="checkbox"
+              checked={preferences.showRulers}
+              onChange={(e) => {
+                patch({ showRulers: e.target.checked });
+              }}
+            />{" "}
+            Show rulers along the top and left of the pages
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={preferences.showPageBoxes}
+              onChange={(e) => {
+                patch({ showPageBoxes: e.target.checked });
+              }}
+            />{" "}
+            Outline art (red), trim (green) and bleed (blue) boxes that pages set
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={preferences.showFormReminder}
+              onChange={(e) => {
+                patch({ showFormReminder: e.target.checked });
+              }}
+            />{" "}
+            Remind me when a document has fields to fill in
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
+              checked={preferences.presentEscapeEnds}
+              onChange={(e) => {
+                patch({ presentEscapeEnds: e.target.checked });
+              }}
+            />{" "}
+            Escape ends a presentation (Command-L or Control-L always does)
+          </label>
+          <label className="check-label">
+            <input
+              type="checkbox"
               checked={preferences.reloadChangedFiles}
               onChange={(e) => {
                 patch({ reloadChangedFiles: e.target.checked });

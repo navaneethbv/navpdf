@@ -14,6 +14,8 @@ import { pageAt } from "../annotations/page-pointer";
 import { columnText, pageSizeLabel, type Box } from "./view-geometry";
 import { downloadBlob } from "../../utils/download";
 import { selectionHtml } from "./copy-layout";
+import { Rulers } from "./Rulers";
+import { PageBoxesLayer } from "./PageBoxesLayer";
 
 interface Point {
   x: number;
@@ -66,6 +68,8 @@ export function ViewerHost({
   const [hoverCorner, setHoverCorner] = useState(false);
   const page = useWorkspace((s) => s.page);
   const tabNumbers = useWorkspace((s) => s.tabNumbersVisible);
+  const showRulers = useWorkspace((s) => s.local.preferences.showRulers);
+  const showPageBoxes = useWorkspace((s) => s.local.preferences.showPageBoxes);
   const [externalLink, setExternalLink] = useState<{ url: string; reason?: string } | null>(null);
   const allowedHosts = useRef(new Set<string>());
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -288,7 +292,9 @@ export function ViewerHost({
     };
   }, [controller, hasDocument, page]);
   return (
-    <div className={`viewer-frame ${hasDocument ? "" : "hidden"}`}>
+    <div
+      className={`viewer-frame ${hasDocument ? "" : "hidden"} ${hasDocument && showRulers ? "with-rulers" : ""}`}
+    >
       <div
         className={`pdf-container ${tool === "hand" ? "hand-tool" : ""} ${tabNumbers ? "show-tab-numbers" : ""}`}
         ref={container}
@@ -325,6 +331,12 @@ export function ViewerHost({
       >
         <div ref={pages} className="pdfViewer" />
       </div>
+      {hasDocument && showRulers && controller && container.current && (
+        <Rulers controller={controller} container={container.current} />
+      )}
+      {hasDocument && showPageBoxes && controller && container.current && (
+        <PageBoxesLayer controller={controller} container={container.current} />
+      )}
       {column && (
         <div
           className={`column-selection ${column.dragging ? "dragging" : ""}`}
