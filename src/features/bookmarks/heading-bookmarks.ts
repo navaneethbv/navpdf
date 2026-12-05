@@ -208,6 +208,40 @@ function markedText(items: unknown[]) {
  * empty list when no page has any. Levels follow the tag numbers; the first heading level used
  * becomes level 1.
  */
+/** The titled headings a page's tags mark, in reading order. */
+async function pageTagHeadings(proxy: Awaited<ReturnType<HeadingSource["getPage"]>>) {
+  const tree = proxy.getStructTree ? await proxy.getStructTree() : null;
+  const headings = headingContent(tree);
+  if (!headings.length) return [];
+  const content = await proxy.getTextContent({ includeMarkedContent: true });
+  const text = markedText(content.items);
+  return headings
+    .map((heading) => ({
+      level: heading.level,
+      title: [...heading.ids]
+        .map((id) => text.get(id) ?? "")
+        .join("")
+        .replaceAll(/\s+/g, " ")
+        .trim()
+        .slice(0, MAX_TITLE),
+    }))
+    .filter((heading) => heading.title);
+}
+
+/** Renumbers levels so the first one used becomes 1, then drops those deeper than `maxLevels`. */
+function rankLevels(found: HeadingCandidate[], maxLevels: number) {
+  const used = [...new Set(found.map((heading) => heading.level))].sort((a, b) => a - b);
+  const rank = new Map(used.map((level, index) => [level, index + 1]));
+  return found
+    .map((heading) => ({ ...heading, level: rank.get(heading.level)! }))
+    .filter((heading) => heading.level <= maxLevels);
+}
+
+/**
+ * Headings from a tagged document's H1 to H6 (and H) tags, nested up to `maxLevels` deep, or an
+ * empty list when no page has any. Levels follow the tag numbers; the first heading level used
+ * becomes level 1.
+ */
 export async function detectTaggedHeadings(
   source: HeadingSource,
   maxLevels: number,
@@ -216,32 +250,14 @@ export async function detectTaggedHeadings(
   const found: HeadingCandidate[] = [];
   for await (const [page, proxy] of pagesInOrder(source, allPageNumbers(source.numPages))) {
     if (options.signal?.aborted) throw new DOMException("Detection cancelled.", "AbortError");
-    const tree = proxy.getStructTree ? await proxy.getStructTree() : null;
-    const headings = headingContent(tree);
-    if (headings.length) {
-      const content = await proxy.getTextContent({ includeMarkedContent: true });
-      const text = markedText(content.items);
-      for (const heading of headings) {
-        const title = [...heading.ids]
-          .map((id) => text.get(id) ?? "")
-          .join("")
-          .replaceAll(/\s+/g, " ")
-          .trim()
-          .slice(0, MAX_TITLE);
-        if (!title) continue;
-        if (found.length >= MAX_HEADINGS)
-          throw new Error(`More than ${MAX_HEADINGS.toLocaleString()} headings were found.`);
-        found.push({ page, title, size: 0, top: null, level: heading.level });
-      }
+    for (const { title, level } of await pageTagHeadings(proxy)) {
+      if (found.length >= MAX_HEADINGS)
+        throw new Error(`More than ${MAX_HEADINGS.toLocaleString()} headings were found.`);
+      found.push({ page, title, size: 0, top: null, level });
     }
     options.onProgress?.(page, source.numPages);
   }
-  if (!found.length) return [];
-  const used = [...new Set(found.map((heading) => heading.level))].sort((a, b) => a - b);
-  const rank = new Map(used.map((level, index) => [level, index + 1]));
-  return found
-    .map((heading) => ({ ...heading, level: rank.get(heading.level)! }))
-    .filter((heading) => heading.level <= maxLevels);
+  return rankLevels(found, maxLevels);
 }
 
 /** Tag headings when the document has some, otherwise headings by text size. */

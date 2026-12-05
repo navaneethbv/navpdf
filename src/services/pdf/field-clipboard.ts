@@ -135,6 +135,59 @@ export interface PasteResult {
   names: string[];
 }
 
+/** Whether any widget of the field `source` is on the zero-based `pageIndex`. */
+function isOnPage(doc: PDFDocument, source: PDFDict, pageIndex: number) {
+  const sourceRef = doc.context.getObjectRef(source);
+  const kidsArray = source.lookup(PDFName.of("Kids"));
+  const kidRefs =
+    kidsArray instanceof PDFArray
+      ? kidsArray.asArray().filter((item): item is PDFRef => item instanceof PDFRef)
+      : [];
+  return widgetsOf(source).some((widget) => {
+    const ref =
+      widget === source ? sourceRef : kidRefs.find((item) => doc.context.lookup(item) === widget);
+    return pageIndexOf(doc, widget, ref) === pageIndex;
+  });
+}
+
+/** The widget references of a copied field: its widget kids, or the field itself when merged. */
+function copiedWidgetRefs(doc: PDFDocument, copy: PDFDict, copyRef: PDFRef) {
+  const kids = copy.lookup(PDFName.of("Kids"));
+  if (!(kids instanceof PDFArray)) return [copyRef];
+  return kids
+    .asArray()
+    .filter((item): item is PDFRef => item instanceof PDFRef)
+    .filter((item) => !doc.context.lookup(item, PDFDict).has(PDFName.of("T")));
+}
+
+/** Pastes one copy of `source`, named `last`, on `target`; returns the copy's full name. */
+function pasteOne(
+  doc: PDFDocument,
+  source: PDFDict,
+  last: string,
+  target: PDFPage,
+  step: number[],
+) {
+  const copy = deepCopy(doc.context, source, new Map()) as PDFDict;
+  copy.set(PDFName.of("T"), PDFString.of(last));
+  const copyRef = doc.context.register(copy);
+  // Kids were copied as new objects; point them at the copy and place them on the page.
+  for (const ref of copiedWidgetRefs(doc, copy, copyRef)) {
+    const widget = doc.context.lookup(ref, PDFDict);
+    if (ref !== copyRef) widget.set(PDFName.of("Parent"), copyRef);
+    widget.set(PDFName.of("P"), target.ref);
+    // A structure parent number belongs to the source widget's place in the tag tree.
+    widget.delete(PDFName.of("StructParent"));
+    moveRect(widget, step[0], step[1]);
+    addAnnotation(target, ref);
+  }
+  const parentRef = source.get(PDFName.of("Parent"));
+  const parent = parentRef ? doc.context.lookupMaybe(parentRef, PDFDict) : undefined;
+  if (parent) parent.lookup(PDFName.of("Kids"), PDFArray).push(copyRef);
+  else doc.getForm().acroForm.addField(copyRef);
+  return fullName(doc.context, copy);
+}
+
 /**
  * Pastes copies of the named fields on the zero-based `pageIndex`. A field pasted on a page it is
  * already on moves one step right and down as shown; on another page it keeps its position.
@@ -156,55 +209,13 @@ export async function pasteFields(
   for (const name of names) {
     const field = form.getFieldMaybe(name);
     if (!field) throw new Error(`Form field "${name}" was not found.`);
-    const source = field.acroField.dict;
     if (field instanceof PDFSignature)
       throw new Error(`"${name}" is a signature field and cannot be copied.`);
-    const sourceWidgets = widgetsOf(source);
-    const sourceRef = doc.context.getObjectRef(source);
-    const kidsArray = source.lookup(PDFName.of("Kids"));
-    const kidRefs =
-      kidsArray instanceof PDFArray
-        ? kidsArray.asArray().filter((item): item is PDFRef => item instanceof PDFRef)
-        : [];
-    const onSamePage = sourceWidgets.some((widget) => {
-      const ref =
-        widget === source ? sourceRef : kidRefs.find((item) => doc.context.lookup(item) === widget);
-      return pageIndexOf(doc, widget, ref) === pageIndex;
-    });
-    const [dx, dy] = onSamePage ? displayedStep(target.getRotation().angle) : [0, 0];
-
-    const seen = new Map<PDFRef, PDFRef>();
-    const copy = deepCopy(doc.context, source, seen) as PDFDict;
-    const last = nextFreeName(field.getName(), taken);
-    copy.set(PDFName.of("T"), PDFString.of(last));
-    const copyRef = doc.context.register(copy);
-    // Kids were copied as new objects; point them at the copy and place them on the page.
-    const copiedKids = copy.lookup(PDFName.of("Kids"));
-    const copiedWidgets =
-      copiedKids instanceof PDFArray
-        ? copiedKids
-            .asArray()
-            .filter((item): item is PDFRef => item instanceof PDFRef)
-            .filter((item) => !doc.context.lookup(item, PDFDict).has(PDFName.of("T")))
-        : [copyRef];
-    for (const ref of copiedWidgets) {
-      const widget = doc.context.lookup(ref, PDFDict);
-      if (ref !== copyRef) widget.set(PDFName.of("Parent"), copyRef);
-      widget.set(PDFName.of("P"), target.ref);
-      // A structure parent number belongs to the source widget's place in the tag tree.
-      widget.delete(PDFName.of("StructParent"));
-      moveRect(widget, dx, dy);
-      addAnnotation(target, ref);
-    }
-    const parentRef = source.get(PDFName.of("Parent"));
-    const parent = parentRef ? doc.context.lookupMaybe(parentRef, PDFDict) : undefined;
-    if (parent) {
-      const kids = parent.lookup(PDFName.of("Kids"), PDFArray);
-      kids.push(copyRef);
-    } else {
-      form.acroForm.addField(copyRef);
-    }
-    const full = fullName(doc.context, copy);
+    const source = field.acroField.dict;
+    const step = isOnPage(doc, source, pageIndex)
+      ? displayedStep(target.getRotation().angle)
+      : [0, 0];
+    const full = pasteOne(doc, source, nextFreeName(field.getName(), taken), target, step);
     taken.add(full);
     pasted.push(full);
   }

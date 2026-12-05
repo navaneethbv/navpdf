@@ -35,6 +35,18 @@ function usesControlKeys(event: KeyboardEvent): boolean {
   );
 }
 
+const FORWARD_KEYS = new Set([" ", "ArrowRight", "ArrowDown", "PageDown", "Enter"]);
+const BACK_KEYS = new Set(["ArrowLeft", "ArrowUp", "PageUp", "Backspace"]);
+
+/** The page change a key asks for, or null for keys a presentation leaves alone. */
+function keyMove(event: KeyboardEvent, pages: number): { page: number } | { step: 1 | -1 } | null {
+  if (event.key === "Home") return { page: 1 };
+  if (event.key === "End") return { page: pages };
+  if (FORWARD_KEYS.has(event.key)) return { step: event.shiftKey && event.key === " " ? -1 : 1 };
+  if (BACK_KEYS.has(event.key)) return { step: -1 };
+  return null;
+}
+
 /**
  * Present mode: one page at a time on a black screen. Click, Space, Page Down or the right arrow
  * goes forward; Shift-click, Backspace, Page Up or the left arrow goes back; Escape (unless the
@@ -146,16 +158,17 @@ export function Presentation({
   useEffect(() => {
     const dialog = root.current;
     const onKeyDown = (event: KeyboardEvent) => {
-      const forward = [" ", "ArrowRight", "ArrowDown", "PageDown", "Enter"];
-      const back = ["ArrowLeft", "ArrowUp", "PageUp", "Backspace"];
-      if (endsPresentation(event, escapeEnds)) onClose();
-      else if (event.key === "Escape") return void event.preventDefault();
-      else if (usesControlKeys(event)) return;
-      else if (event.key === "Home") setPage(1);
-      else if (event.key === "End") setPage(pages);
-      else if (forward.includes(event.key)) step(event.shiftKey && event.key === " " ? -1 : 1);
-      else if (back.includes(event.key)) step(-1);
-      else return;
+      if (endsPresentation(event, escapeEnds)) {
+        onClose();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        return;
+      } else {
+        const move = usesControlKeys(event) ? null : keyMove(event, pages);
+        if (!move) return;
+        if ("page" in move) setPage(move.page);
+        else step(move.step);
+      }
       event.preventDefault();
       event.stopPropagation();
     };

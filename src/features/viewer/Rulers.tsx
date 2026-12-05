@@ -106,6 +106,7 @@ export function Rulers({
   }, [container, controller, scale]);
 
   const unit = UNIT_NAMES[scale.unit];
+  const pageNote = state ? `, page ${state.page}` : "";
   const horizontal = state ? rulerTicks(state.width, state.originX, state.pixelsPerUnit) : [];
   const vertical = state ? rulerTicks(state.height, state.originY, state.pixelsPerUnit) : [];
   return (
@@ -116,7 +117,7 @@ export function Rulers({
       <svg
         className="ruler ruler-top"
         role="img"
-        aria-label={`Horizontal ruler in ${unit}${state ? `, page ${state.page}` : ""}`}
+        aria-label={`Horizontal ruler in ${unit}${pageNote}`}
       >
         {horizontal.map((tick) => (
           <g key={tick.value}>
@@ -141,7 +142,7 @@ export function Rulers({
       <svg
         className="ruler ruler-left"
         role="img"
-        aria-label={`Vertical ruler in ${unit}${state ? `, page ${state.page}` : ""}`}
+        aria-label={`Vertical ruler in ${unit}${pageNote}`}
       >
         {vertical.map((tick) => (
           <g key={tick.value}>

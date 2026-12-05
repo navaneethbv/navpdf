@@ -13,9 +13,14 @@ export interface RulerTick {
 /** The most ticks one ruler draws, however far it is zoomed out. */
 export const MAX_TICKS = 600;
 
+/** Whether `value` is a finite number above zero. */
+function isPositive(value: number) {
+  return Number.isFinite(value) && value > 0;
+}
+
 /** The smallest 1, 2 or 5 times a power of ten whose ticks are at least `minGap` pixels apart. */
 export function niceInterval(pixelsPerUnit: number, minGap = 60) {
-  if (!(pixelsPerUnit > 0) || !Number.isFinite(pixelsPerUnit)) return 1;
+  if (!isPositive(pixelsPerUnit)) return 1;
   const raw = minGap / pixelsPerUnit;
   const power = 10 ** Math.floor(Math.log10(raw));
   for (const step of [1, 2, 5, 10]) if (step * power >= raw) return step * power;
@@ -28,7 +33,8 @@ export function niceInterval(pixelsPerUnit: number, minGap = 60) {
  * least 6 pixels apart.
  */
 export function rulerTicks(length: number, origin: number, pixelsPerUnit: number): RulerTick[] {
-  if (!(length > 0) || !(pixelsPerUnit > 0) || !Number.isFinite(origin + pixelsPerUnit)) return [];
+  const usable = isPositive(length) && isPositive(pixelsPerUnit) && Number.isFinite(origin);
+  if (!usable) return [];
   const interval = niceInterval(pixelsPerUnit);
   const mantissa = Math.round(interval / 10 ** Math.floor(Math.log10(interval)));
   const divisions = mantissa === 2 ? 4 : 5;
