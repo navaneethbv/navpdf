@@ -56,7 +56,10 @@ pub struct SourceStatus {
 }
 
 /// The saved file behind a document, or None for an unsaved import or a recovery copy.
-fn saved_source(root: &Path, doc: &Opened) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
+pub(super) fn saved_source(
+    root: &Path,
+    doc: &Opened,
+) -> Result<Option<(PathBuf, Vec<u8>)>, String> {
     let source = doc
         .source
         .lock()

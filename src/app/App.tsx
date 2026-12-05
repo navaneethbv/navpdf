@@ -34,6 +34,7 @@ import { CommandPalette } from "../features/tools/CommandPalette";
 import { ToolPanel } from "../features/tools/ToolPanel";
 import { PageWorkspace } from "../features/pages/PageWorkspace";
 import { PrintDialog } from "../features/pages/PrintDialog";
+import { RenameDocumentDialog } from "../features/document/RenameDocumentDialog";
 import { CreatePdfDialog } from "../features/pages/CreatePdfDialog";
 import { AnnotationToolbar } from "../features/annotations/AnnotationToolbar";
 import { AnnotationNoteDialog } from "../features/annotations/AnnotationNoteDialog";
@@ -396,6 +397,12 @@ function menuActions(
       "revert",
       () => {
         if (state.document) session.revert();
+      },
+    ],
+    [
+      "rename-document",
+      () => {
+        if (state.document) state.set({ activeModal: "rename-document" });
       },
     ],
     [
@@ -1025,6 +1032,9 @@ export default function App() {
         )}
         {s.activeModal === "present" && controller?.pdf && (
           <Presentation controller={controller} onClose={() => s.set({ activeModal: null })} />
+        )}
+        {s.activeModal === "rename-document" && s.document && (
+          <RenameDocumentDialog onClose={() => s.set({ activeModal: null })} />
         )}
         {s.activeModal === "page-workspace" && (
           <PageWorkspace controller={controller} onClose={() => s.set({ activeModal: null })} />

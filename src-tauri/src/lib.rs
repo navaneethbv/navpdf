@@ -73,6 +73,7 @@ pub fn run() {
                 .separator()
                 .items(&[&save, &save_as])
                 .text("revert", "Revert")
+                .text("rename-document", "Rename...")
                 .item(&export)
                 .text("compress", "Compress a PDF...")
                 .text("protect", "Protect Using Password...")
@@ -269,6 +270,7 @@ pub fn run() {
             mark_dirty,
             close_window,
             commands::lifecycle::source_status,
+            commands::rename::rename_document,
             commands::lifecycle::reopen_document,
             commands::lifecycle::reopen_session,
             load_signatures,

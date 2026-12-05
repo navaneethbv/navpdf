@@ -4,6 +4,7 @@ pub mod export;
 pub mod lifecycle;
 pub mod open_queue;
 mod recovery;
+pub mod rename;
 pub mod trust;
 
 use crate::{
