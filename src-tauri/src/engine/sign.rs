@@ -2048,11 +2048,7 @@ mod tests {
         let listed = [list(vec![root.clone()])];
         let report = inspect::evaluate_with_lists(&leaf, &[], &[], &listed, now, true);
         assert_eq!(report.trust, TrustStatus::Trusted);
-        assert!(
-            report.message.contains("\"EU trusted list\""),
-            "{}",
-            report.message
-        );
+        assert!(report.message.contains("\"EU trusted list\""));
         // Without the list nothing vouches, and a list is never used for a signer whose
         // certificate does not allow signing.
         let none = inspect::evaluate_with_lists(&leaf, &[], &[], &[], now, true);
