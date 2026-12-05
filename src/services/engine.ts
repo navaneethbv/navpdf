@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { native } from "./native";
 import type {
   CertificateDetails,
+  TrustListSummary,
   CertificateSummary,
   CompressionPreset,
   CompressionReport,
@@ -268,6 +269,23 @@ export async function trustSignatureCertificate(
 export async function untrustCertificate(fingerprint: string): Promise<CertificateDetails[]> {
   requireEngine();
   return await invoke<CertificateDetails[]>("trust_remove", { fingerprint });
+}
+
+/** Trust lists loaded on this device: each list's name and certificate count. */
+export async function trustLists(): Promise<TrustListSummary[]> {
+  requireEngine();
+  return await invoke<TrustListSummary[]>("trust_lists");
+}
+
+/** Loads a trust list file chosen in the native picker; null when cancelled. */
+export async function importTrustList(): Promise<TrustListSummary[] | null> {
+  requireEngine();
+  return await invoke<TrustListSummary[] | null>("trust_list_import");
+}
+
+export async function removeTrustList(name: string): Promise<TrustListSummary[]> {
+  requireEngine();
+  return await invoke<TrustListSummary[]>("trust_list_remove", { name });
 }
 
 /** The structure tree of the document bytes. */

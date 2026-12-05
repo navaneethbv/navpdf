@@ -4227,8 +4227,23 @@ fieldset.property-row {
   padding-left: 18px;
 }
 .signature-certificates summary,
-.trusted-certificates summary {
+.trusted-certificates summary,
+.trust-lists summary {
   cursor: pointer;
+}
+.trust-list-items {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.trust-list-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-wrap: anywhere;
 }
 .certificate-card {
   display: grid;

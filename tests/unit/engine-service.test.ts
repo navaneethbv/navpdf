@@ -52,7 +52,11 @@ beforeEach(() => {
       case "trust_remove":
         return [{ fingerprint: "AA" }];
       case "trust_import":
+      case "trust_list_import":
         return null;
+      case "trust_lists":
+      case "trust_list_remove":
+        return [{ name: "EU list", certificates: 3 }];
       case "engine_tags":
         return { tagged: false, nodes: [], truncated: false };
       case "engine_untagged":
@@ -201,6 +205,10 @@ describe("engine service", () => {
     });
     await service.untrustCertificate("AA");
     expect(invoke).toHaveBeenCalledWith("trust_remove", { fingerprint: "AA" });
+    expect(await service.trustLists()).toEqual([{ name: "EU list", certificates: 3 }]);
+    expect(await service.importTrustList()).toBeNull();
+    await service.removeTrustList("EU list");
+    expect(invoke).toHaveBeenCalledWith("trust_list_remove", { name: "EU list" });
   });
 
   it("stages documents for PDF/A checks, standards and conversion", async () => {

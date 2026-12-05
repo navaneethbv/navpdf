@@ -310,7 +310,10 @@ pub fn run() {
             commands::trust::trust_list,
             commands::trust::trust_import,
             commands::trust::trust_signature_certificate,
-            commands::trust::trust_remove
+            commands::trust::trust_remove,
+            commands::trust::trust_lists,
+            commands::trust::trust_list_import,
+            commands::trust::trust_list_remove
         ])
         .build(tauri::generate_context!());
     match result {
