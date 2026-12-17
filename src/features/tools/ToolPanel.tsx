@@ -93,7 +93,7 @@ export function ToolPanel({ mode, onClose }: Readonly<{ mode: ToolMode; onClose:
           return (
             <div key={tool.id} className="tool-card-wrap">
               <button
-                className={`tool-card category-${tool.category} ${tool.disabled ? "disabled" : ""}`}
+                className={`tool-card category-${tool.category}`}
                 title={tool.description}
                 disabled={s.busy || tool.disabled}
                 onClick={() => {

@@ -5,6 +5,20 @@ Use the [delivery tracker](DELIVERY-PHASES.md) for current status and the [accep
 Paths under ignored `output/` identify local artifacts and may not exist in another checkout.
 Older source and executable hashes identify only the build tested in their entry.
 
+## December 17 code review quick fixes
+
+The change fixes findings 1, 6, 10, 12 and 14 of the [November 15 code review](CODE-REVIEW-2026-11-15.md) and adds a class-name lint step for finding 4, starting from `15c5689`.
+This Linux container has Node 22.23.5, not the Node 24 used by CI, and runs as root.
+Lint, including the new class-name check, typecheck, formatting, the production build, `cargo fmt --check`, Clippy with `-D warnings` and `git diff --check` pass.
+The frontend suite passes 1,261 tests across 174 files, with 84.16% statements, 76.18% branches, 82.52% functions and 87.14% lines; the coverage gates pass.
+The native suite passes 190 tests and ignores 2.
+Run as root, the two read-only-directory tests print a skip message; the same test binary run as the unprivileged `nobody` user runs and passes their assertions.
+
+New native tests cover `filesystem::same_file` with symlinks, hard links, `.` segments and targets that do not exist, the encrypted-source guard reached through a symlink, six-digit annotation colors, a remembered page of 0 stored as 1 in memory, recents and `settings.json`, and PNG headers with a zero dimension.
+The path comparison in `save_document`, `engine_save_protected` and `engine_save_signed` runs only after a native save dialog, so those commands were not exercised; only the shared helper and the guard are tested.
+A temporary TSX file with unknown class names in a plain string, a conditional and a template literal made the class-name check fail as expected and was then removed.
+Native NavPDF, case-insensitive volumes, Windows paths and independent readers were not exercised.
+
 ## December 5 PDFCraft December gap batches 21 to 23
 
 The [December gap programme](PDFCRAFT-DECEMBER-GAPS.md) compares upstream `dc3ad35` with `4effd98`; [ADR 0023](adr/0023-file-rename-field-locks-and-trust-lists.md) records the decisions.

@@ -1,6 +1,6 @@
 # Documentation
 
-Current source baseline: `c09576f`, reviewed October 16, 2026.
+Current source baseline: `15c5689`, updated December 17, 2026.
 Use the delivery tracker for current work and the verification ledger for dated evidence.
 A historical passing check does not establish acceptance of a later build.
 

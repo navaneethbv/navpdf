@@ -64,6 +64,22 @@ The open findings are mostly robustness and performance edges, plus one group of
 13. `src/services/document-commands.ts` is close to 3,000 lines; splitting by feature would make review easier but is not urgent.
 14. Two native tests assert that a read-only directory refuses writes and fail as root; they should skip with a message when the effective user can write anyway.
 
+## Status on December 17, 2026
+
+Checked against `15c5689` on `main`; the [verification ledger](VERIFICATION.md) records the evidence.
+
+| Finding | Status |
+| --- | --- |
+| 1. Raw path comparison | Fixed. `filesystem::same_file` compares file identity on Unix and canonical paths elsewhere, resolving a target that does not exist through its parent. Saving, protected saving, signed saving, the encrypted-source guard and renaming use it, and a chosen path that names the open file is treated as the open file. |
+| 4. Unstyled interface states | Partly addressed. `npm run lint` runs `scripts/check-class-names.mjs`, which fails on a new class name with no rule and on a listed name that has since been styled or removed. 35 names remain listed for a native look. A redundant `disabled` class on tool cards was removed; `.tool-card:disabled` already styles them. |
+| 6. Weak preference checks | Fixed. The annotation color must be six hexadecimal digits after `#`, and the remembered page is at least 1 in recents as well as in the open document. |
+| 10. Zero PNG dimension | Fixed. `png_size` rejects a zero width or height. |
+| 11. `npm audit` advisories | Resolved by dependency updates; `npm audit` reports none. |
+| 12. Stale review headers | Fixed in `docs/README.md` and the delivery tracker. |
+| 14. Tests that fail as root | Fixed. Both tests skip with a message when the user can still write into the read-only directory, and run their assertions otherwise. |
+
+Findings 2, 3, 5, 7, 8, 9 and 13 remain open.
+
 ## Verified strengths
 
 - lopdf drops objects nested about 120 levels deep, and a file nested 200,000 levels deep does not crash the engine, so recursive walkers are bounded.

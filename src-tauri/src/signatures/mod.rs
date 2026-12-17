@@ -586,6 +586,10 @@ mod tests {
         );
         fs::write(store.dir.join("old.sig"), &legacy).unwrap();
         fs::set_permissions(&store.dir, fs::Permissions::from_mode(0o500)).unwrap();
+        if !crate::filesystem::tests::read_only_is_enforced(&store.dir) {
+            fs::set_permissions(&store.dir, fs::Permissions::from_mode(0o700)).unwrap();
+            return;
+        }
         let listing = store.list();
         fs::set_permissions(&store.dir, fs::Permissions::from_mode(0o700)).unwrap();
         let listing = listing.unwrap();
