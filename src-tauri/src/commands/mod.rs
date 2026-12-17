@@ -1553,9 +1553,10 @@ mod tests {
         let state = test_state(root.path());
         let dir = tempfile::tempdir().unwrap();
         let source_path = dir.path().join("secret.pdf");
+        let password = uuid::Uuid::new_v4().simple().to_string();
         let encrypted = crate::engine::protect::protect(
             &filesystem::tests::fixture(),
-            &crate::engine::protect::ProtectionRequest::user_only("synthetic"),
+            &crate::engine::protect::ProtectionRequest::user_only(password),
             1,
         )
         .unwrap();
