@@ -1,6 +1,6 @@
 # Delivery tracker
 
-Reviewed October 16, 2026 against `c09576f` on `main`.
+Updated December 17, 2026 against `15c5689` on `main`.
 This is the single current-status and handoff document.
 The [acceptance checklist](phases/README.md) defines phase gates; the [verification ledger](VERIFICATION.md) records dated evidence.
 The [product specification](PRODUCT-SPEC.txt) describes the original goals, with subsequent scope decisions in [ADRs](adr/README.md).
@@ -41,6 +41,7 @@ On November 15 the user asked for the latest upstream features; the [mid-Novembe
 Batch 18 adds three optimizer discards, attachment descriptions, form tab numbers, a `_Redacted` save name, clickable plain-text web addresses and web bookmarks.
 Batch 19 adds redaction marks by regular expression and batch 20 adds printer marks, hairline fixing and device colour conversion under [ADR 0022](adr/0022-regular-expressions-text-links-and-print-production.md).
 The [November 15 code review](CODE-REVIEW-2026-11-15.md) lists open findings; none is fixed by claim alone.
+A December 17 follow-up fixes findings 1, 6, 10, 12 and 14, records finding 11 as resolved by dependency updates, and adds a lint step for finding 4 that keeps the remaining unstyled class names in a shrinking list.
 On December 5 the user asked for the latest upstream changes again; the [December gap programme](PDFCRAFT-DECEMBER-GAPS.md) records each of the 14 changed entries as implemented, deferred or declined.
 Batch 21 adds rulers, page box outlines, presentation preferences and a form reminder preference.
 Batch 22 adds form field copy and paste, reviewed bookmark suggestions from tags or text size, and free line and paragraph spacing for placed text.

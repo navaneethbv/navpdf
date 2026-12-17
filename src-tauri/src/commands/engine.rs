@@ -508,7 +508,13 @@ pub async fn engine_save_protected(
     else {
         return Ok(None);
     };
-    let target = file.path().to_path_buf();
+    let chosen = file.path().to_path_buf();
+    // Another spelling of the open file is the open file, so it is checked and adopted as one.
+    let target = if filesystem::same_file(&chosen, &source) {
+        source.clone()
+    } else {
+        chosen
+    };
     let replaced_source = target == source && source != doc._snapshot.path();
     let check = if replaced_source {
         Some(source_hash)
@@ -667,7 +673,7 @@ pub async fn engine_save_signed(
         return Ok(None);
     };
     let target = file.path().to_path_buf();
-    if target == source {
+    if filesystem::same_file(&target, &source) {
         return Err(
             "Save the signed copy under a new name. The open document stays unsigned.".into(),
         );

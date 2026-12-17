@@ -53,6 +53,37 @@ pub fn fingerprint(path: &Path) -> Result<Vec<u8>, String> {
     Ok(digest.finalize().to_vec())
 }
 
+/// Whether two paths name the same file, even when they are spelled differently through a
+/// symlink, a relative segment or, where the volume ignores it, letter case. Existing files are
+/// compared by identity on Unix; a path that does not exist yet is resolved through its parent.
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (fs::metadata(a), fs::metadata(b)) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+    }
+    match (resolved(a), resolved(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+fn resolved(path: &Path) -> Option<std::path::PathBuf> {
+    if let Ok(path) = fs::canonicalize(path) {
+        return Some(path);
+    }
+    let name = path.file_name()?;
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    fs::canonicalize(parent)
+        .ok()
+        .map(|parent| parent.join(name))
+}
+
 pub fn snapshot(path: &Path) -> Result<(NamedTempFile, Vec<u8>, u64), String> {
     let mut source =
         File::open(path).map_err(|_| "This file could not be opened. Check its permissions.")?;
@@ -266,6 +297,18 @@ pub fn private_json<T: serde::Serialize>(path: &Path, value: &T) -> Result<(), S
 pub(crate) mod tests {
     use super::*;
     use lopdf::{dictionary, Object, Stream};
+    /// Whether this process is refused writes into a directory it made read-only. A privileged
+    /// user such as root is not, so tests of that refusal skip with a message instead of failing.
+    #[cfg(unix)]
+    pub fn read_only_is_enforced(directory: &Path) -> bool {
+        let probe = directory.join(".write-probe");
+        if fs::write(&probe, b"").is_err() {
+            return true;
+        }
+        let _ = fs::remove_file(&probe);
+        eprintln!("skipped: this user can write into read-only directories");
+        false
+    }
     pub fn fixture() -> Vec<u8> {
         fixture_with_content(Vec::new())
     }
@@ -310,6 +353,31 @@ pub(crate) mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    #[test]
+    fn same_file_sees_through_spellings_of_one_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.pdf");
+        fs::write(&file, b"a").unwrap();
+        let other = dir.path().join("b.pdf");
+        fs::write(&other, b"b").unwrap();
+        let missing = dir.path().join("new.pdf");
+
+        assert!(same_file(&file, &file));
+        assert!(same_file(&file, &dir.path().join(".").join("a.pdf")));
+        assert!(!same_file(&file, &other));
+        assert!(!same_file(&file, &missing));
+        assert!(same_file(&missing, &dir.path().join(".").join("new.pdf")));
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link.pdf");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(same_file(&file, &link));
+            let hard = dir.path().join("hard.pdf");
+            fs::hard_link(&file, &hard).unwrap();
+            assert!(same_file(&file, &hard));
+        }
     }
 
     #[test]
@@ -385,6 +453,10 @@ pub(crate) mod tests {
         fs::write(&existing, b"original").unwrap();
         let hash = fingerprint(&existing).unwrap();
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        if !read_only_is_enforced(&locked) {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+            return;
+        }
         let result = atomic_save(&existing, &fixture(), 1, Some(&hash));
         let new_result = atomic_save(&locked.join("new.pdf"), &fixture(), 1, None);
         let names = entries(&locked);

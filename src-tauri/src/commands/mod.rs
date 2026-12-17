@@ -339,9 +339,7 @@ pub fn refuse_plaintext_overwrite(doc: &Opened, target: &std::path::Path) -> Res
         .lock()
         .map_err(|_| "Document state unavailable.")?
         .clone();
-    let canon_source = fs::canonicalize(&source).unwrap_or(source);
-    let canon_target = fs::canonicalize(target).unwrap_or_else(|_| target.to_path_buf());
-    if canon_source == canon_target {
+    if filesystem::same_file(&source, target) {
         return Err("This document was opened from an encrypted file. Choose a different name to save an unencrypted copy.".into());
     }
     Ok(())
@@ -749,7 +747,13 @@ pub async fn save_document(
             else {
                 return Ok(None);
             };
-            file.path().to_path_buf()
+            let chosen = file.path().to_path_buf();
+            // Another spelling of the open file is the open file, so it is checked as one.
+            if filesystem::same_file(&chosen, &source) {
+                source.clone()
+            } else {
+                chosen
+            }
         } else {
             source.clone()
         };
@@ -1012,7 +1016,6 @@ fn persist_preferences(state: &AppState, mut preferences: Preferences) -> Result
     }
     if !["ask", "save-as"].contains(&preferences.save_behavior.as_str())
         || !["current", "all"].contains(&preferences.ocr_scope.as_str())
-        || !preferences.annotation_color.starts_with('#')
         || !(1.0..=20.0).contains(&preferences.annotation_stroke_width)
     {
         return Err("Invalid preference value.".into());
@@ -1044,7 +1047,11 @@ fn persist_preferences(state: &AppState, mut preferences: Preferences) -> Result
         .into_iter()
         .flat_map(|overrides| [&overrides.background, &overrides.accent])
         .flatten()
-        .chain([&preferences.page_foreground, &preferences.page_background])
+        .chain([
+            &preferences.annotation_color,
+            &preferences.page_foreground,
+            &preferences.page_background,
+        ])
         .chain(
             preferences
                 .annotation_defaults
@@ -1150,8 +1157,12 @@ pub fn remember_view(state: State<AppState>, id: String, view: LastView) -> Resu
 }
 #[tauri::command]
 pub fn remember_page(state: State<AppState>, id: String, page: u32) -> Result<(), String> {
-    let doc = document(&state, &id)?;
-    *doc.page.lock().map_err(|_| "Document unavailable.")? = page.max(1);
+    record_page(&state, &id, page)
+}
+fn record_page(state: &AppState, id: &str, page: u32) -> Result<(), String> {
+    let page = page.max(1);
+    let doc = document(state, id)?;
+    *doc.page.lock().map_err(|_| "Document unavailable.")? = page;
     let source = doc
         .source
         .lock()
@@ -1533,6 +1544,72 @@ mod tests {
         assert!(err.contains("unencrypted copy"), "{err}");
         let after = fs::read(&source_path).unwrap();
         assert!(lopdf::Document::load_mem(&after).unwrap().is_encrypted());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn encrypted_source_is_not_overwritten_through_a_symlink() {
+        let root = tempfile::tempdir().unwrap();
+        let state = test_state(root.path());
+        let dir = tempfile::tempdir().unwrap();
+        let source_path = dir.path().join("secret.pdf");
+        let password = uuid::Uuid::new_v4().simple().to_string();
+        let encrypted = crate::engine::protect::protect(
+            &filesystem::tests::fixture(),
+            &crate::engine::protect::ProtectionRequest::user_only(password),
+            1,
+        )
+        .unwrap();
+        fs::write(&source_path, &encrypted).unwrap();
+        let alias = dir.path().join("alias.pdf");
+        std::os::unix::fs::symlink(&source_path, &alias).unwrap();
+
+        let descriptor = opened(&state, source_path.clone(), false).unwrap();
+        let doc = document(&state, &descriptor.id).unwrap();
+        let err = refuse_plaintext_overwrite(&doc, &alias).unwrap_err();
+        assert!(err.contains("unencrypted copy"), "{err}");
+        let dotted = dir.path().join(".").join("secret.pdf");
+        assert!(refuse_plaintext_overwrite(&doc, &dotted).is_err());
+        assert!(refuse_plaintext_overwrite(&doc, &dir.path().join("copy.pdf")).is_ok());
+    }
+
+    #[test]
+    fn annotation_color_must_be_six_digit_hex() {
+        let root = tempfile::tempdir().unwrap();
+        let state = test_state(root.path());
+        for color in ["#", "#fff", "#12345g", "#1234567", "red", "f5cf58x"] {
+            let preferences = Preferences {
+                annotation_color: color.into(),
+                ..Preferences::default()
+            };
+            assert!(persist_preferences(&state, preferences).is_err(), "{color}");
+        }
+        assert!(!root.path().join("settings.json").exists());
+        let valid = Preferences {
+            annotation_color: "#A0b1C2".into(),
+            ..Preferences::default()
+        };
+        persist_preferences(&state, valid).unwrap();
+    }
+
+    #[test]
+    fn remembered_page_is_at_least_one() {
+        let root = tempfile::tempdir().unwrap();
+        let state = test_state(root.path());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pages.pdf");
+        fs::write(&path, filesystem::tests::fixture()).unwrap();
+        let descriptor = opened(&state, path.clone(), true).unwrap();
+        record_page(&state, &descriptor.id, 0).unwrap();
+
+        let doc = document(&state, &descriptor.id).unwrap();
+        assert_eq!(*doc.page.lock().unwrap(), 1);
+        let local = state.local.lock().unwrap();
+        let recent = local.recents.iter().find(|r| r.path == path).unwrap();
+        assert_eq!(recent.page, 1);
+        let saved: LocalData =
+            serde_json::from_slice(&fs::read(root.path().join("settings.json")).unwrap()).unwrap();
+        assert_eq!(saved.recents[0].page, 1);
     }
 
     fn test_state(root: &std::path::Path) -> AppState {

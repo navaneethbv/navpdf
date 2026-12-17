@@ -69,19 +69,12 @@ pub fn file_name(current: &str, typed: &str) -> Result<String, String> {
     Ok(name)
 }
 
-fn same_file(a: &Path, b: &Path) -> bool {
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => false,
-    }
-}
-
 /// Moves `from` to `to` without replacing another file. A hard link claims the new name, so a
 /// file that appears there first is never overwritten; where links are not supported the name
 /// is checked just before an ordinary rename, which another program could still race.
 pub fn rename_no_clobber(from: &Path, to: &Path) -> io::Result<()> {
     // A change of letter case alone names the same file on case-insensitive systems.
-    if same_file(from, to) {
+    if filesystem::same_file(from, to) {
         return fs::rename(from, to);
     }
     if to.symlink_metadata().is_ok() {

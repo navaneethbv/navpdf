@@ -127,6 +127,10 @@ fn png_size(image: &[u8]) -> Result<(f32, f32), String> {
     }
     let width = u32::from_be_bytes(image[16..20].try_into().unwrap());
     let height = u32::from_be_bytes(image[20..24].try_into().unwrap());
+    // Word boxes are divided by these, so an empty image would give boxes that are not numbers.
+    if width == 0 || height == 0 {
+        return Err("OCR requires a valid PNG page image.".into());
+    }
     Ok((width as f32, height as f32))
 }
 
@@ -314,6 +318,15 @@ mod tests {
         bytes.extend(height.to_be_bytes());
         bytes.extend([8, 2, 0, 0, 0]);
         bytes
+    }
+
+    #[test]
+    fn page_images_without_area_are_rejected() {
+        assert_eq!(png_size(&png(40, 20)).unwrap(), (40.0, 20.0));
+        for (width, height) in [(0, 20), (40, 0), (0, 0)] {
+            assert!(png_size(&png(width, height)).is_err(), "{width}x{height}");
+        }
+        assert!(png_size(b"not a png image at all!!").is_err());
     }
 
     #[cfg(unix)]
