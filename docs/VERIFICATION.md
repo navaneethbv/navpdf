@@ -5,6 +5,14 @@ Use the [delivery tracker](DELIVERY-PHASES.md) for current status and the [accep
 Paths under ignored `output/` identify local artifacts and may not exist in another checkout.
 Older source and executable hashes identify only the build tested in their entry.
 
+## December 31, 2026 dependency advisory fixes
+
+Starting from `5d9b674`, the locked dependency tree resolves only `rsa` 0.10.0, including the CMS signing builder.
+The RUSTSEC-2023-0071 exception was removed.
+An isolated Linux harness compiled the signing module with its PDF helpers and passed the 23 module tests plus a CA helper check and Clippy with warnings denied.
+The local environment lacks WebKitGTK 4.1 development files, so this does not establish full Tauri or desktop acceptance.
+The frontend production build passed and npm audit reported no vulnerabilities after the minimatch and ws updates.
+
 ## December 17 code review quick fixes
 
 The change fixes findings 1, 6, 10, 12 and 14 of the [November 15 code review](CODE-REVIEW-2026-11-15.md) and adds a class-name lint step for finding 4, starting from `15c5689`.

@@ -65,20 +65,20 @@ fn certificate_fingerprint(certificate: &Certificate) -> String {
 }
 
 pub fn details(certificate: &Certificate, trusted: bool) -> CertificateDetails {
-    let tbs = &certificate.tbs_certificate;
+    let tbs = certificate.tbs_certificate();
     CertificateDetails {
-        subject: tbs.subject.to_string(),
-        issuer: tbs.issuer.to_string(),
+        subject: tbs.subject().to_string(),
+        issuer: tbs.issuer().to_string(),
         serial: tbs
-            .serial_number
+            .serial_number()
             .as_bytes()
             .iter()
             .map(|byte| format!("{byte:02X}"))
             .collect(),
-        not_before: calendar_date(tbs.validity.not_before.to_unix_duration().as_secs()),
-        not_after: calendar_date(tbs.validity.not_after.to_unix_duration().as_secs()),
+        not_before: calendar_date(tbs.validity().not_before.to_unix_duration().as_secs()),
+        not_after: calendar_date(tbs.validity().not_after.to_unix_duration().as_secs()),
         fingerprint: certificate_fingerprint(certificate),
-        self_signed: tbs.subject == tbs.issuer,
+        self_signed: tbs.subject() == tbs.issuer(),
         trusted,
     }
 }
@@ -97,22 +97,24 @@ fn digest_for(algorithm: ObjectIdentifier) -> Option<ObjectIdentifier> {
 
 /// Whether `issuer` signed `certificate`.
 fn issued_by(certificate: &Certificate, issuer: &Certificate) -> bool {
-    if certificate.tbs_certificate.issuer != issuer.tbs_certificate.subject {
+    if certificate.tbs_certificate().issuer() != issuer.tbs_certificate().subject() {
         return false;
     }
-    let algorithm = certificate.signature_algorithm.oid;
-    let (Some(digest), Ok(message)) = (digest_for(algorithm), certificate.tbs_certificate.to_der())
-    else {
+    let algorithm = certificate.signature_algorithm().oid;
+    let (Some(digest), Ok(message)) = (
+        digest_for(algorithm),
+        certificate.tbs_certificate().to_der(),
+    ) else {
         return false;
     };
-    let Some(value) = certificate.signature.as_bytes() else {
+    let Some(value) = certificate.signature().as_bytes() else {
         return false;
     };
     verify_value(issuer, algorithm, digest, &message, value) == Some(true)
 }
 
 fn valid_at(certificate: &Certificate, seconds: u64) -> bool {
-    let validity = &certificate.tbs_certificate.validity;
+    let validity = certificate.tbs_certificate().validity();
     validity.not_before.to_unix_duration().as_secs() <= seconds
         && seconds <= validity.not_after.to_unix_duration().as_secs()
 }
@@ -130,8 +132,8 @@ pub fn evaluate_chain(
     let mut broken = false;
     while chain.len() < MAX_CHAIN {
         let current = chain[chain.len() - 1];
-        let tbs = &current.tbs_certificate;
-        if tbs.subject == tbs.issuer {
+        let tbs = current.tbs_certificate();
+        if tbs.subject() == tbs.issuer() {
             broken |= !issued_by(current, current);
             break;
         }
@@ -139,7 +141,7 @@ pub fn evaluate_chain(
             .iter()
             .copied()
             .chain(anchors.iter())
-            .filter(|candidate| candidate.tbs_certificate.subject == tbs.issuer)
+            .filter(|candidate| candidate.tbs_certificate().subject() == tbs.issuer())
             .filter(|candidate| !chain.iter().any(|link| std::ptr::eq(*link, *candidate)))
             .collect();
         match candidates
@@ -251,9 +253,9 @@ pub fn is_ca(certificate: &Certificate) -> bool {
     use der::Decode;
     use x509_cert::ext::pkix::{BasicConstraints, KeyUsage, KeyUsages};
     let extensions: Vec<_> = certificate
-        .tbs_certificate
-        .extensions
-        .iter()
+        .tbs_certificate()
+        .extensions()
+        .into_iter()
         .flatten()
         .collect();
     let constraints = extensions
