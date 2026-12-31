@@ -20,12 +20,11 @@ use der::asn1::{OctetString, SetOfVec};
 use der::{Any, Decode, Encode, Sequence};
 use lopdf::{dictionary, Dictionary, Document, IncrementalDocument, Object, StringFormat};
 use p12_keystore::KeyStore;
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePublicKey, PrivateKeyInfo};
+use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePublicKey, PrivateKeyInfoRef};
+use rsa::sha2::{Digest, Sha256, Sha384, Sha512};
 use rsa::signature::Verifier;
 use rsa::traits::PublicKeyParts;
 use serde::{Deserialize, Serialize};
-// CMS and RSA use sha2 0.10; P-256 hashes with its own SHA-256 implementation.
-use rsa::sha2::{Digest, Sha256, Sha384, Sha512};
 use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 use x509_cert::attr::Attribute;
@@ -59,65 +58,17 @@ const CREATE_FAILED: &str = "The signature could not be created. The document is
 const NOT_CMS: &str = "The signature value is not a supported CMS signature.";
 const MISPLACED: &str = "The signature value is not where its byte range says.";
 
-// Bridge only encoded keys and signatures between P-256's current RustCrypto traits
-// and the stable CMS/X.509 builders. Cryptographic operations stay in p256.
-struct P256Signer<'a>(&'a p256::ecdsa::SigningKey);
-
-#[derive(Clone)]
-struct P256PublicKey(p256::ecdsa::VerifyingKey);
-
-struct P256Signature(p256::ecdsa::DerSignature);
-
-impl rsa::signature::Keypair for P256Signer<'_> {
-    type VerifyingKey = P256PublicKey;
-
-    fn verifying_key(&self) -> Self::VerifyingKey {
-        P256PublicKey(*self.0.verifying_key())
-    }
-}
-
-impl EncodePublicKey for P256PublicKey {
-    fn to_public_key_der(&self) -> x509_cert::spki::Result<der::Document> {
-        let document = p256::pkcs8::EncodePublicKey::to_public_key_der(&self.0)
-            .map_err(|_| x509_cert::spki::Error::KeyMalformed)?;
-        Ok(der::Document::try_from(document.as_bytes())?)
-    }
-}
-
-impl x509_cert::spki::DynSignatureAlgorithmIdentifier for P256Signer<'_> {
-    fn signature_algorithm_identifier(&self) -> x509_cert::spki::Result<AlgorithmIdentifierOwned> {
-        Ok(AlgorithmIdentifierOwned {
-            oid: rfc5912::ECDSA_WITH_SHA_256,
-            parameters: None,
-        })
-    }
-}
-
-impl rsa::signature::Signer<P256Signature> for P256Signer<'_> {
-    fn try_sign(&self, message: &[u8]) -> Result<P256Signature, rsa::signature::Error> {
-        p256::ecdsa::signature::Signer::try_sign(self.0, message)
-            .map(P256Signature)
-            .map_err(|_| rsa::signature::Error::new())
-    }
-}
-
-impl x509_cert::spki::SignatureBitStringEncoding for P256Signature {
-    fn to_bitstring(&self) -> der::Result<der::asn1::BitString> {
-        der::asn1::BitString::from_bytes(self.0.as_bytes())
-    }
-}
-
 enum SignerKey {
-    Rsa(Box<rsa::RsaPrivateKey>),
+    Rsa(Box<rsa::PrivateKey>),
     P256(p256::ecdsa::SigningKey),
 }
 
 impl SignerKey {
     fn from_pkcs8(der: &[u8]) -> Result<Self, String> {
         let info =
-            PrivateKeyInfo::try_from(der).map_err(|_| "The private key could not be read.")?;
+            PrivateKeyInfoRef::try_from(der).map_err(|_| "The private key could not be read.")?;
         if info.algorithm.oid == rfc5912::RSA_ENCRYPTION {
-            let key = rsa::RsaPrivateKey::from_pkcs8_der(der)
+            let key = rsa::PrivateKey::from_pkcs8_der(der)
                 .map_err(|_| "The RSA private key could not be read.")?;
             if key.size() * 8 < MIN_RSA_BITS {
                 return Err("RSA keys shorter than 2048 bits are not accepted.".into());
@@ -134,8 +85,8 @@ impl SignerKey {
 
     fn public_key_der(&self) -> Result<Vec<u8>, String> {
         match self {
-            Self::Rsa(key) => rsa::RsaPublicKey::from(key.as_ref()).to_public_key_der(),
-            Self::P256(key) => P256PublicKey(*key.verifying_key()).to_public_key_der(),
+            Self::Rsa(key) => rsa::PublicKey::from(key.as_ref()).to_public_key_der(),
+            Self::P256(key) => key.verifying_key().to_public_key_der(),
         }
         .map(|document| document.as_bytes().to_vec())
         .map_err(|_| "The public key could not be encoded.".into())
@@ -263,14 +214,14 @@ pub fn load_identity(
         .ok_or("The certificate file has no signing certificate.")?;
     let key = SignerKey::from_pkcs8(entry.key())?;
     let leaf_key = leaf
-        .tbs_certificate
-        .subject_public_key_info
+        .tbs_certificate()
+        .subject_public_key_info()
         .to_der()
         .map_err(|_| "The certificate's public key could not be read.")?;
     if key.public_key_der()? != leaf_key {
         return Err("The private key does not belong to the signing certificate.".into());
     }
-    let validity = &leaf.tbs_certificate.validity;
+    let validity = leaf.tbs_certificate().validity();
     let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
     if now < validity.not_before.to_unix_duration() {
         return Err("The certificate is not valid yet.".into());
@@ -281,15 +232,15 @@ pub fn load_identity(
     if !allows_signing(leaf) {
         return Err("The certificate is not allowed to create digital signatures.".into());
     }
-    let tbs = &leaf.tbs_certificate;
+    let tbs = leaf.tbs_certificate();
     let summary = CertificateSummary {
-        subject: tbs.subject.to_string(),
-        issuer: tbs.issuer.to_string(),
+        subject: tbs.subject().to_string(),
+        issuer: tbs.issuer().to_string(),
         not_before: calendar_date(validity.not_before.to_unix_duration().as_secs()),
         not_after: calendar_date(validity.not_after.to_unix_duration().as_secs()),
         key_type: key.description(),
         chain_length: chain.len(),
-        self_signed: tbs.subject == tbs.issuer,
+        self_signed: tbs.subject() == tbs.issuer(),
     };
     Ok(SigningIdentity {
         key,
@@ -300,9 +251,9 @@ pub fn load_identity(
 
 fn allows_signing(certificate: &Certificate) -> bool {
     let Some(extension) = certificate
-        .tbs_certificate
-        .extensions
-        .iter()
+        .tbs_certificate()
+        .extensions()
+        .into_iter()
         .flatten()
         .find(|extension| extension.extn_id == rfc5280::ID_CE_KEY_USAGE)
     else {
@@ -653,8 +604,8 @@ struct SigningCertificateV2 {
 fn signed_data(identity: &SigningIdentity, digest: &[u8]) -> Result<Vec<u8>, String> {
     let leaf = identity.chain.first().ok_or(CREATE_FAILED)?;
     let sid = SignerIdentifier::IssuerAndSerialNumber(IssuerAndSerialNumber {
-        issuer: leaf.tbs_certificate.issuer.clone(),
-        serial_number: leaf.tbs_certificate.serial_number.clone(),
+        issuer: leaf.tbs_certificate().issuer().clone(),
+        serial_number: leaf.tbs_certificate().serial_number().clone(),
     });
     let digest_algorithm = AlgorithmIdentifierOwned {
         oid: rfc5912::ID_SHA_256,
@@ -676,38 +627,18 @@ fn signed_data(identity: &SigningIdentity, digest: &[u8]) -> Result<Vec<u8>, Str
         .map_err(|_| CREATE_FAILED)?])
         .map_err(|_| CREATE_FAILED)?,
     };
+    let mut builder = SignerInfoBuilder::new(sid, digest_algorithm.clone(), &content, Some(digest))
+        .map_err(|_| CREATE_FAILED)?;
+    builder
+        .add_signed_attribute(signing_certificate)
+        .map_err(|_| CREATE_FAILED)?;
     let signer_info = match &identity.key {
         SignerKey::Rsa(key) => {
             let signer = rsa::pkcs1v15::SigningKey::<Sha256>::new(key.as_ref().clone());
-            let mut builder = SignerInfoBuilder::new(
-                &signer,
-                sid,
-                digest_algorithm.clone(),
-                &content,
-                Some(digest),
-            )
-            .map_err(|_| CREATE_FAILED)?;
-            builder
-                .add_signed_attribute(signing_certificate)
-                .map_err(|_| CREATE_FAILED)?;
-            // The randomized path blinds the private-key operation.
-            builder.build_with_rng::<rsa::pkcs1v15::Signature>(&mut rsa::rand_core::OsRng)
+            // rsa 0.10 uses the system RNG for blinding with the getrandom feature.
+            builder.build::<_, rsa::pkcs1v15::Signature>(&signer)
         }
-        SignerKey::P256(key) => {
-            let signer = P256Signer(key);
-            let mut builder = SignerInfoBuilder::new(
-                &signer,
-                sid,
-                digest_algorithm.clone(),
-                &content,
-                Some(digest),
-            )
-            .map_err(|_| CREATE_FAILED)?;
-            builder
-                .add_signed_attribute(signing_certificate)
-                .map_err(|_| CREATE_FAILED)?;
-            builder.build::<P256Signature>()
-        }
+        SignerKey::P256(key) => builder.build::<_, p256::ecdsa::DerSignature>(key),
     }
     .map_err(|_| CREATE_FAILED)?;
     let certificates = identity
@@ -955,8 +886,8 @@ fn check_signature(
     };
     let certificate = signer_certificate(&signed, &signer.sid)
         .ok_or_else(|| invalid("The signer's certificate is not included in the signature."))?;
-    info.signer = Some(certificate.tbs_certificate.subject.to_string());
-    info.issuer = Some(certificate.tbs_certificate.issuer.to_string());
+    info.signer = Some(certificate.tbs_certificate().subject().to_string());
+    info.issuer = Some(certificate.tbs_certificate().issuer().to_string());
     let embedded: Vec<&Certificate> = signed
         .certificates
         .iter()
@@ -1041,8 +972,8 @@ fn signer_certificate<'a>(
         .iter()
         .find_map(|choice| match choice {
             CertificateChoices::Certificate(certificate)
-                if certificate.tbs_certificate.issuer == id.issuer
-                    && certificate.tbs_certificate.serial_number == id.serial_number =>
+                if certificate.tbs_certificate().issuer() == &id.issuer
+                    && certificate.tbs_certificate().serial_number() == &id.serial_number =>
             {
                 Some(certificate)
             }
@@ -1079,8 +1010,8 @@ fn verify_value(
 ) -> Option<bool> {
     use rsa::pkcs1v15::VerifyingKey;
     let key = certificate
-        .tbs_certificate
-        .subject_public_key_info
+        .tbs_certificate()
+        .subject_public_key_info()
         .to_der()
         .ok()?;
     let rsa_algorithms = [
@@ -1090,7 +1021,7 @@ fn verify_value(
         rfc5912::SHA_512_WITH_RSA_ENCRYPTION,
     ];
     if rsa_algorithms.contains(&algorithm) {
-        let key = rsa::RsaPublicKey::from_public_key_der(&key).ok()?;
+        let key = rsa::PublicKey::from_public_key_der(&key).ok()?;
         let Ok(signature) = rsa::pkcs1v15::Signature::try_from(value) else {
             return Some(false);
         };
@@ -1132,7 +1063,7 @@ fn verify_value(
 fn der_element(bytes: &[u8]) -> Option<&[u8]> {
     let mut reader = der::SliceReader::new(bytes).ok()?;
     let header = der::Header::decode(&mut reader).ok()?;
-    let length = (header.encoded_len().ok()? + header.length).ok()?;
+    let length = (header.encoded_len().ok()? + header.length()).ok()?;
     bytes.get(..usize::try_from(length).ok()?)
 }
 
@@ -1369,10 +1300,12 @@ mod tests {
     use crate::engine::content::tests::page_document;
     use p12_keystore::{KeyStoreEntry, PrivateKeyChain};
     use rsa::pkcs8::EncodePrivateKey;
-    use rsa::rand_core::OsRng;
     use std::str::FromStr;
     use std::time::Duration;
-    use x509_cert::builder::{CertificateBuilder, Profile};
+    use x509_cert::builder::{
+        profile::{cabf::Root, devid::DevId},
+        CertificateBuilder,
+    };
     use x509_cert::name::Name;
     use x509_cert::serial_number::SerialNumber;
     use x509_cert::spki::SubjectPublicKeyInfoOwned;
@@ -1410,26 +1343,19 @@ mod tests {
         Name::from_str("CN=Synthetic Signer,O=NavPDF Tests").unwrap()
     }
 
-    fn leaf_profile() -> Profile {
-        Profile::Leaf {
-            issuer: name(),
-            enable_key_agreement: false,
-            enable_key_encipherment: false,
-        }
-    }
-
     pub(super) fn validity() -> Validity {
         Validity::from_now(Duration::from_secs(3600)).unwrap()
     }
 
     #[test]
-    fn p256_bridge_preserves_existing_signature_and_key_encodings() {
-        use rsa::signature::{Keypair, Signer};
+    fn p256_preserves_existing_signature_and_key_encodings() {
+        use rsa::signature::Signer;
         use x509_cert::spki::{DynSignatureAlgorithmIdentifier, SignatureBitStringEncoding};
 
         let key = p256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
-        let signer = P256Signer(&key);
-        let signature = signer.try_sign(b"NavPDF P-256 compatibility").unwrap();
+        let signer = &key;
+        let signature: p256::ecdsa::DerSignature =
+            signer.try_sign(b"NavPDF P-256 compatibility").unwrap();
         // Fixed outputs from p256 0.13.2, before upgrading its arithmetic dependencies.
         let expected_signature = decode_hex(b"3045022100d63af9823bcc30a9e58a18ca568645fa7d2809f5613fc350d871c244ed5a7846022053b097ff6144a3e16feadc9d38c1a2deeccf67288607163c6ce50e6b95c7024a").unwrap();
         assert_eq!(
@@ -1454,7 +1380,7 @@ mod tests {
         assert!(p256::ecdsa::signature::Verifier::verify(
             &restored_key,
             b"NavPDF P-256 compatibility",
-            &signature.0
+            &signature
         )
         .is_ok());
     }
@@ -1462,15 +1388,18 @@ mod tests {
     fn p256_parts() -> (p256::ecdsa::SigningKey, Certificate) {
         use p256::elliptic_curve::Generate;
         let key = p256::ecdsa::SigningKey::generate();
-        let spki =
-            SubjectPublicKeyInfoOwned::from_key(P256PublicKey(*key.verifying_key())).unwrap();
-        let signer = P256Signer(&key);
+        let spki = SubjectPublicKeyInfoOwned::from_key(key.verifying_key()).unwrap();
+        let signer = &key;
         let serial = SerialNumber::new(&[7]).unwrap();
-        let certificate =
-            CertificateBuilder::new(leaf_profile(), serial, validity(), name(), spki, &signer)
-                .unwrap()
-                .build::<P256Signature>()
-                .unwrap();
+        let certificate = CertificateBuilder::new(
+            DevId::new(name(), name(), None).unwrap(),
+            serial,
+            validity(),
+            spki,
+        )
+        .unwrap()
+        .build::<_, p256::ecdsa::DerSignature>(signer)
+        .unwrap();
         (key, certificate)
     }
 
@@ -1768,15 +1697,19 @@ mod tests {
 
     #[test]
     fn signs_with_rsa_keys() {
-        let private = rsa::RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
+        let private = rsa::PrivateKey::new(&mut getrandom::SysRng, 2048).unwrap();
         let signer = rsa::pkcs1v15::SigningKey::<Sha256>::new(private.clone());
-        let spki = SubjectPublicKeyInfoOwned::from_key(rsa::RsaPublicKey::from(&private)).unwrap();
+        let spki = SubjectPublicKeyInfoOwned::from_key(&rsa::PublicKey::from(&private)).unwrap();
         let serial = SerialNumber::new(&[9]).unwrap();
-        let certificate =
-            CertificateBuilder::new(leaf_profile(), serial, validity(), name(), spki, &signer)
-                .unwrap()
-                .build::<rsa::pkcs1v15::Signature>()
-                .unwrap();
+        let certificate = CertificateBuilder::new(
+            DevId::new(name(), name(), None).unwrap(),
+            serial,
+            validity(),
+            spki,
+        )
+        .unwrap()
+        .build::<_, rsa::pkcs1v15::Signature>(&signer)
+        .unwrap();
         let password = test_password();
         let file = keystore(
             private.to_pkcs8_der().unwrap().as_bytes(),
@@ -1964,44 +1897,33 @@ mod tests {
     }
 
     fn ca_name() -> Name {
-        Name::from_str("CN=Synthetic Root,O=NavPDF Tests").unwrap()
+        Name::from_str("CN=Synthetic Root,O=NavPDF Tests,C=US").unwrap()
     }
 
     /// A self-signed root and a leaf it issued, both P-256.
     pub(super) fn issued_pair(validity: Validity) -> (Certificate, Certificate) {
         use p256::elliptic_curve::Generate;
         let root_key = p256::ecdsa::SigningKey::generate();
-        let root_signer = P256Signer(&root_key);
-        let root_spki =
-            SubjectPublicKeyInfoOwned::from_key(P256PublicKey(*root_key.verifying_key())).unwrap();
+        let root_spki = SubjectPublicKeyInfoOwned::from_key(root_key.verifying_key()).unwrap();
         let root = CertificateBuilder::new(
-            Profile::Root,
+            Root::new(false, ca_name()).unwrap(),
             SerialNumber::new(&[1]).unwrap(),
             validity,
-            ca_name(),
             root_spki,
-            &root_signer,
         )
         .unwrap()
-        .build::<P256Signature>()
+        .build::<_, p256::ecdsa::DerSignature>(&root_key)
         .unwrap();
         let leaf_key = p256::ecdsa::SigningKey::generate();
-        let leaf_spki =
-            SubjectPublicKeyInfoOwned::from_key(P256PublicKey(*leaf_key.verifying_key())).unwrap();
+        let leaf_spki = SubjectPublicKeyInfoOwned::from_key(leaf_key.verifying_key()).unwrap();
         let leaf = CertificateBuilder::new(
-            Profile::Leaf {
-                issuer: ca_name(),
-                enable_key_agreement: false,
-                enable_key_encipherment: false,
-            },
+            DevId::new(ca_name(), name(), None).unwrap(),
             SerialNumber::new(&[2]).unwrap(),
             validity,
-            name(),
             leaf_spki,
-            &root_signer,
         )
         .unwrap()
-        .build::<P256Signature>()
+        .build::<_, p256::ecdsa::DerSignature>(&root_key)
         .unwrap();
         (root, leaf)
     }

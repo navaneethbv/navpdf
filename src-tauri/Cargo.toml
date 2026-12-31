@@ -26,21 +26,21 @@ regex = "1"
 rfd = "0.18"
 jpeg-encoder = "0.7"
 zune-jpeg = "0.5"
-getrandom = "0.4"
+getrandom = { version = "0.4", features = ["sys_rng"] }
 libc = "0.2"
 zeroize = { version = "1", features = ["serde"] }
 url = "2"
 aes-gcm = "0.11"
-cms = { version = "0.2.3", features = ["builder"] }
-const-oid = { version = "0.9", features = ["db"] }
-der = { version = "0.7", features = ["alloc", "derive", "oid"] }
+cms = { version = "=0.3.0-rc.2", features = ["builder"] }
+const-oid = { version = "0.10", features = ["db"] }
+der = { version = "0.8", features = ["alloc", "derive", "oid"] }
 p12-keystore = "0.1.5"
 p256 = { version = "0.14", features = ["ecdsa", "pkcs8"] }
-rsa = { version = "0.9.10", features = ["sha2", "getrandom"] }
-x509-cert = { version = "0.2.5", features = ["pem"] }
+rsa = { version = "0.10", features = ["getrandom", "pkcs1v15"] }
+x509-cert = { version = "0.3", features = ["pem"] }
 
 [dev-dependencies]
-x509-cert = { version = "0.2.5", features = ["builder", "pem"] }
+x509-cert = { version = "0.3", features = ["builder", "pem"] }
 stringprep = "0.1.5"
 
 [patch.crates-io]
@@ -49,10 +49,6 @@ glib = { path = "vendor/glib-0.18.5" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 glib = "0.18.5"
-
-# Key generation in the signing tests is impractically slow without optimized big integers.
-[profile.dev.package.num-bigint-dig]
-opt-level = 3
 
 [profile.dev.package.rsa]
 opt-level = 3
